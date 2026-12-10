@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -35,7 +36,14 @@ export function ActivitiesScreen() {
     safePush('/(onboarding)/session-duration');
   };
 
+  const [showHint, setShowHint] = useState(false);
+
+  // At least one activity is required to build the plan.
   const goNext = () => {
+    if (answers.activities.length === 0) {
+      setShowHint(true);
+      return;
+    }
     safePush('/(onboarding)/diet');
   };
 
@@ -91,7 +99,10 @@ export function ActivitiesScreen() {
               label={option.label}
               Icon={option.Icon}
               selected={selected.has(option.id)}
-              onPress={() => toggleActivity(option.id)}
+              onPress={() => {
+                toggleActivity(option.id);
+                setShowHint(false);
+              }}
             />
           ))}
         </ScrollView>
@@ -100,6 +111,14 @@ export function ActivitiesScreen() {
           className="px-6 pt-2"
           style={{ paddingBottom: Math.max(insets.bottom, 22) }}
         >
+          {showHint ? (
+            <Text
+              className="mb-3 text-center font-sans text-[13px] leading-[18px]"
+              style={{ color: '#FF8A80' }}
+            >
+              Pick at least one activity (choose Other if none fit).
+            </Text>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Next"

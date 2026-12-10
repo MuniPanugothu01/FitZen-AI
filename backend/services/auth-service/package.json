@@ -1,0 +1,32 @@
+{
+  "name": "@fitzen/auth-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "dev:worker": "tsx watch --env-file-if-exists=../../.env src/worker.ts",
+    "start": "node dist/main.js",
+    "start:worker": "node dist/worker.js",
+    "build": "node ../../scripts/build.mjs src/main.ts src/worker.ts",
+    "queue:inspect": "tsx --env-file-if-exists=../../.env scripts/inspect-queue.ts",
+    "queue:proof": "vitest run test/queue.proof.test.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fitzen/backend-shared": "*",
+    "@fitzen/contracts": "file:../../../packages/contracts",
+    "argon2": "^0.45.2",
+    "bullmq": "^6.7.13",
+    "express": "^5.3.0",
+    "ioredis": "^6.1.1",
+    "jose": "^6.3.1",
+    "mongoose": "^9.13.4",
+    "nodemailer": "^10.6.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2"
+  }
+}

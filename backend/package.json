@@ -1,0 +1,41 @@
+{
+  "name": "fitzen-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "gateway",
+    "services/auth-service",
+    "services/profile-service"
+  ],
+  "scripts": {
+    "setup": "npm --prefix ../packages/contracts install && npm install",
+    "infra:local": "node scripts/dev-infra.mjs",
+    "dev:all": "node scripts/dev-all.mjs",
+    "dev:gateway": "npm run dev -w @fitzen/gateway",
+    "dev:auth": "npm run dev -w @fitzen/auth-service",
+    "dev:auth-worker": "npm run dev:worker -w @fitzen/auth-service",
+    "dev:profile": "npm run dev -w @fitzen/profile-service",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && npm run test:e2e && npm --prefix ../packages/contracts test",
+    "test:e2e": "vitest run --config e2e/vitest.config.ts",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p e2e && npm --prefix ../packages/contracts run typecheck",
+    "keys:generate": "node scripts/generate-dev-keys.mjs",
+    "queue:proof": "npm run queue:proof -w @fitzen/auth-service",
+    "queue:inspect": "npm run queue:inspect -w @fitzen/auth-service",
+    "smoke:frontend": "tsx --tsconfig ../tsconfig.json scripts/frontend-smoke.ts"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/supertest": "^7.2.1",
+    "esbuild": "^0.28.2",
+    "mongodb-memory-server": "^12.0.0",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

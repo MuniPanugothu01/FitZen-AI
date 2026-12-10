@@ -51,12 +51,28 @@ function WheelColumn({
   const listRef = useRef<FlatList<string>>(null);
   const [activeIndex, setActiveIndex] = useState(selectedIndex);
   const padding = (PICKER_HEIGHT - ITEM_HEIGHT) / 2;
-  const dragging = useRef(false);
+  const scrolling = useRef(false);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Row the wheel is resting on; the parent echoes it back as selectedIndex. */
+  const restingIndex = useRef(selectedIndex);
+  const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
-    if (dragging.current) {
-      return;
-    }
+    onSelectRef.current = onSelect;
+  }, [onSelect]);
+
+  useEffect(
+    () => () => {
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+    },
+    [],
+  );
+
+  // Only follow external changes (e.g. day clamped after a month change);
+  // never pull the wheel back while the user is scrolling it.
+  useEffect(() => {
+    if (scrolling.current || selectedIndex === restingIndex.current) return;
+    restingIndex.current = selectedIndex;
     setActiveIndex(selectedIndex);
     requestAnimationFrame(() => {
       listRef.current?.scrollToOffset({
@@ -66,28 +82,37 @@ function WheelColumn({
     });
   }, [selectedIndex, data.length]);
 
+  const clampIndex = useCallback(
+    (offsetY: number) =>
+      Math.max(0, Math.min(Math.round(offsetY / ITEM_HEIGHT), data.length - 1)),
+    [data.length],
+  );
+
   const settle = useCallback(
     (offsetY: number) => {
-      const index = Math.round(offsetY / ITEM_HEIGHT);
-      const clamped = Math.max(0, Math.min(index, data.length - 1));
-      setActiveIndex(clamped);
-      listRef.current?.scrollToOffset({
-        offset: clamped * ITEM_HEIGHT,
-        animated: true,
-      });
-      onSelect(clamped);
-      dragging.current = false;
+      if (settleTimer.current) {
+        clearTimeout(settleTimer.current);
+        settleTimer.current = null;
+      }
+      scrolling.current = false;
+      const index = clampIndex(offsetY);
+      setActiveIndex(index);
+      if (Math.abs(offsetY - index * ITEM_HEIGHT) > 1) {
+        listRef.current?.scrollToOffset({ offset: index * ITEM_HEIGHT, animated: true });
+      }
+      if (index !== restingIndex.current) {
+        restingIndex.current = index;
+        onSelectRef.current(index);
+      }
     },
-    [data.length, onSelect],
+    [clampIndex],
   );
 
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const index = Math.round(event.nativeEvent.contentOffset.y / ITEM_HEIGHT);
-      const clamped = Math.max(0, Math.min(index, data.length - 1));
-      setActiveIndex(clamped);
+      setActiveIndex(clampIndex(event.nativeEvent.contentOffset.y));
     },
-    [data.length],
+    [clampIndex],
   );
 
   return (
@@ -113,16 +138,30 @@ function WheelColumn({
         })}
         initialScrollIndex={Math.max(0, Math.min(selectedIndex, data.length - 1))}
         onScrollBeginDrag={() => {
-          dragging.current = true;
+          scrolling.current = true;
+          if (settleTimer.current) {
+            clearTimeout(settleTimer.current);
+            settleTimer.current = null;
+          }
+        }}
+        onMomentumScrollBegin={() => {
+          // A fling follows the drag; wait for momentum to end.
+          scrolling.current = true;
+          if (settleTimer.current) {
+            clearTimeout(settleTimer.current);
+            settleTimer.current = null;
+          }
         }}
         onScroll={onScroll}
         onMomentumScrollEnd={(event) => {
           settle(event.nativeEvent.contentOffset.y);
         }}
         onScrollEndDrag={(event) => {
-          if (!event.nativeEvent.velocity || event.nativeEvent.velocity.y === 0) {
-            settle(event.nativeEvent.contentOffset.y);
-          }
+          // Android often reports velocity 0 even when momentum follows, so
+          // settle only if no momentum scroll starts shortly after release.
+          const offsetY = event.nativeEvent.contentOffset.y;
+          if (settleTimer.current) clearTimeout(settleTimer.current);
+          settleTimer.current = setTimeout(() => settle(offsetY), 150);
         }}
         onScrollToIndexFailed={({ index }) => {
           requestAnimationFrame(() => {

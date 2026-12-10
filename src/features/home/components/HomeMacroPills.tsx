@@ -1,26 +1,27 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { HOME_MACROS } from '@/src/features/home/data/homeFeed';
+import type { HomeMacro } from '@/src/features/home/utils/homeViewModel';
+
+const PLACEHOLDER: { id: string; label: string }[] = [
+  { id: 'carbs', label: 'Carbs' },
+  { id: 'protein', label: 'Protein' },
+  { id: 'fat', label: 'Fat' },
+];
 
 /**
- * Three translucent macro cards under the calorie gauge.
+ * Three translucent macro cards under the calorie gauge, showing daily
+ * targets. Intake is not tracked yet, so the bars stay empty.
  */
-export function HomeMacroPills() {
+export function HomeMacroPills({ macros }: { macros: HomeMacro[] | null }) {
+  const items = macros ?? PLACEHOLDER.map((m) => ({ ...m, goalG: null as number | null }));
   return (
     <View style={styles.row}>
-      {HOME_MACROS.map((macro) => {
-        const ratio = Math.min(1, macro.current / macro.goal);
-        return (
-          <View key={macro.id} style={styles.card}>
-            <Text style={styles.label}>{macro.label}</Text>
-            <View style={styles.track}>
-              <View style={[styles.fill, { width: `${Math.max(8, ratio * 100)}%` }]} />
-            </View>
-            <Text style={styles.value}>
-              {macro.current}/{macro.goal} g
-            </Text>
-          </View>
-        );
-      })}
+      {items.map((macro) => (
+        <View key={macro.id} style={styles.card} accessibilityLabel={`${macro.label} target ${macro.goalG ?? 'loading'} grams`}>
+          <Text style={styles.label}>{macro.label}</Text>
+          <View style={styles.track} />
+          <Text style={styles.value}>{macro.goalG == null ? '—' : `${macro.goalG} g target`}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -50,11 +51,6 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.55)',
     overflow: 'hidden',
-  },
-  fill: {
-    height: '100%',
-    borderRadius: 999,
-    backgroundColor: '#1B2A2F',
   },
   value: {
     marginTop: 10,

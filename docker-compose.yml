@@ -1,0 +1,107 @@
+# FitZen AI — local backend stack (development only).
+#
+#   1. cd backend; npm run keys:generate      # creates backend/.env (gitignored)
+#   2. docker compose up --build              # from the repository root
+#
+# Only the gateway is published (port 8080). MongoDB, Redis and the internal
+# services are reachable only on the private compose network.
+# Data persists in named volumes; `docker compose down -v` deletes it.
+
+name: fitzen
+
+x-backend-env: &backend-env
+  env_file:
+    - path: backend/.env
+      required: true
+  environment: &backend-overrides
+    NODE_ENV: development
+    AUTH_MONGO_URI: mongodb://mongo:27017
+    PROFILE_MONGO_URI: mongodb://mongo:27017
+    REDIS_URL: redis://redis:6379
+    REDIS_REQUIRE_TLS: "false"
+    AUTH_HOST: 0.0.0.0
+    PROFILE_HOST: 0.0.0.0
+    GATEWAY_HOST: 0.0.0.0
+    AUTH_SERVICE_URL: http://auth:4001
+    PROFILE_SERVICE_URL: http://profile:4002
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60 1"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  auth:
+    build:
+      context: .
+      dockerfile: backend/services/auth-service/Dockerfile
+    image: fitzen/auth-service:dev
+    restart: unless-stopped
+    <<: *backend-env
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  auth-worker:
+    image: fitzen/auth-service:dev
+    restart: unless-stopped
+    command: ["node", "--enable-source-maps", "dist/worker.js"]
+    <<: *backend-env
+    environment:
+      <<: *backend-overrides
+      AUTH_HOST: 127.0.0.1
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4011/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      auth: { condition: service_started }
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  profile:
+    build:
+      context: .
+      dockerfile: backend/services/profile-service/Dockerfile
+    image: fitzen/profile-service:dev
+    restart: unless-stopped
+    <<: *backend-env
+    depends_on:
+      mongo: { condition: service_healthy }
+
+  gateway:
+    build:
+      context: .
+      dockerfile: backend/gateway/Dockerfile
+    image: fitzen/gateway:dev
+    restart: unless-stopped
+    <<: *backend-env
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      profile: { condition: service_healthy }
+
+volumes:
+  mongo-data:
+  redis-data:

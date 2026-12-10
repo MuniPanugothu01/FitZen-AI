@@ -20,6 +20,8 @@ const RING_STROKE = 6;
 
 /**
  * Daily Steps + Drink Water cards — matches reference side-by-side layout.
+ * Neither is tracked yet (no step source, no approved water rule), so both
+ * show an empty state instead of sample numbers.
  */
 export function HomeActivityCards() {
   const { colors, isDark } = useTheme();
@@ -54,10 +56,10 @@ export function HomeActivityCards() {
 
         <View style={styles.bottomRow}>
           <View style={styles.statBlock}>
-            <Text style={styles.statValue}>1k/1.5k</Text>
-            <Text style={styles.statLabel}>Steps</Text>
+            <Text style={styles.statValue}>—</Text>
+            <Text style={styles.statLabel}>Not connected yet</Text>
           </View>
-          <StepsProgressRing progress={0.66} />
+          <StepsProgressRing progress={null} />
         </View>
       </View>
 
@@ -82,17 +84,17 @@ export function HomeActivityCards() {
 
         <View style={styles.bottomRow}>
           <View style={styles.statBlock}>
-            <Text style={styles.statValue}>8/12</Text>
-            <Text style={styles.statLabel}>Glass</Text>
+            <Text style={styles.statValue}>—</Text>
+            <Text style={styles.statLabel}>Not tracked yet</Text>
           </View>
-          <WaterSparkline />
         </View>
       </View>
     </View>
   );
 }
 
-function StepsProgressRing({ progress }: { progress: number }) {
+/** `null` progress renders an empty ring with a dash (no data source yet). */
+function StepsProgressRing({ progress }: { progress: number | null }) {
   const { isDark } = useTheme();
   const size = RING_SIZE;
   const stroke = RING_STROKE;
@@ -100,9 +102,9 @@ function StepsProgressRing({ progress }: { progress: number }) {
   const cx = size / 2;
   const cy = size / 2;
   const c = 2 * Math.PI * r;
-  const clamped = Math.max(0, Math.min(1, progress));
+  const clamped = Math.max(0, Math.min(1, progress ?? 0));
   const offset = c * (1 - clamped);
-  const pct = Math.round(clamped * 100);
+  const pct = progress == null ? '—' : `${Math.round(clamped * 100)}%`;
 
   return (
     <View style={ringStyles.wrap}>
@@ -129,7 +131,7 @@ function StepsProgressRing({ progress }: { progress: number }) {
           origin={`${cx}, ${cy}`}
         />
       </Svg>
-      <Text style={[ringStyles.pct, isDark && ringStyles.pctDark]}>{pct}%</Text>
+      <Text style={[ringStyles.pct, isDark && ringStyles.pctDark]}>{pct}</Text>
     </View>
   );
 }
@@ -177,40 +179,6 @@ const watermarkStyles = StyleSheet.create({
   },
 });
 
-function WaterSparkline() {
-  const w = 78;
-  const h = 48;
-  // Wave-style path matching reference: dip → rise → soft crest → slight fall
-  const line =
-    'M 1 36 C 8 36, 12 30, 18 28 C 26 24, 30 34, 38 30 C 46 26, 50 12, 58 10 C 64 8, 70 14, 76 18';
-  const fill = `${line} L 76 48 L 1 48 Z`;
-
-  return (
-    <View style={sparkStyles.wrap}>
-      <Svg width={w} height={h}>
-        <Defs>
-          <LinearGradient id="waterFill" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor={WATER_BLUE} stopOpacity="0.42" />
-            <Stop offset="55%" stopColor={WATER_BLUE} stopOpacity="0.16" />
-            <Stop offset="100%" stopColor={WATER_BLUE} stopOpacity="0.02" />
-          </LinearGradient>
-        </Defs>
-        <Path d={fill} fill="url(#waterFill)" />
-        <Path
-          d={line}
-          stroke={WATER_BLUE}
-          strokeWidth={2.4}
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <Circle cx={58} cy={10} r={3.8} fill={WATER_BLUE} />
-        <Circle cx={58} cy={10} r={1.6} fill="#FFFFFF" />
-      </Svg>
-    </View>
-  );
-}
-
 const ringStyles = StyleSheet.create({
   wrap: {
     width: RING_SIZE,
@@ -227,14 +195,6 @@ const ringStyles = StyleSheet.create({
   },
   pctDark: {
     color: '#FFFFFF',
-  },
-});
-
-const sparkStyles = StyleSheet.create({
-  wrap: {
-    width: 78,
-    height: 48,
-    justifyContent: 'flex-end',
   },
 });
 

@@ -26,6 +26,8 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react-native';
+import { useAuth } from '@/src/features/auth/context/AuthContext';
+import { useProfile } from '@/src/features/profile/context/ProfileContext';
 import { useTheme } from '@/src/theme/ThemeContext';
 import type { ThemeColors } from '@/src/theme/tokens';
 import { safePush } from '@/src/utils/safeNavigation';
@@ -41,6 +43,8 @@ type LinkRow = {
 export function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { colors, isDark, setDarkMode } = useTheme();
+  const { signOut, user } = useAuth();
+  const { profile } = useProfile();
   const [pauseNotifications, setPauseNotifications] = useState(true);
   const styles = createStyles(colors);
 
@@ -55,7 +59,8 @@ export function SettingsScreen() {
       {
         text: 'Log Out',
         style: 'destructive',
-        onPress: () => {
+        onPress: async () => {
+          await signOut();
           if (router.canDismiss()) router.dismissAll();
           router.replace('/(auth)/sign-in');
         },
@@ -96,8 +101,12 @@ export function SettingsScreen() {
             contentFit="cover"
           />
           <View style={styles.profileCopy}>
-            <Text style={styles.profileName}>Your Name</Text>
-            <Text style={styles.profileHandle}>@yourname</Text>
+            <Text style={styles.profileName} numberOfLines={1}>
+              {profile?.displayName ?? user?.displayName ?? ''}
+            </Text>
+            <Text style={styles.profileHandle} numberOfLines={1}>
+              {user?.email ?? ''}
+            </Text>
           </View>
           <ChevronRight size={18} color={colors.text} strokeWidth={2.2} />
         </Pressable>

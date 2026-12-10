@@ -7,6 +7,9 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@fitzen/contracts": [
+        "./packages/contracts/src/index.ts"
       ]
     }
   },
@@ -16,5 +19,13 @@
     ".expo/types/**/*.ts",
     "nativewind-env.d.ts",
     "expo-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/node_modules",
+    "backend",
+    "infrastructure",
+    "packages/*/test",
+    "packages/*/vitest.config.ts"
   ]
 }

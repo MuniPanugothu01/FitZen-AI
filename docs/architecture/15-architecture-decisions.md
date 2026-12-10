@@ -3,14 +3,23 @@
 Format: lightweight ADRs. Status values: Accepted (for Phase 0 review), Proposed,
 Deferred.
 
-## ADR-001 Modular monolith plus worker (Accepted for review)
+## ADR-001 Microservices behind an API gateway (Accepted, product owner decision in Phase 1)
 
-- **Context:** one small team, 10k-user target, 15 logical services.
-- **Decision:** one TypeScript codebase deployed as an API process and a worker
-  process, with module boundaries enforced by lint rules (doc 03).
-- **Consequences:** simple deploys and transactions; must keep discipline on
-  boundaries; extraction path documented.
-- **Rejected:** microservices from day one (operational overhead), serverless
+Supersedes the original "modular monolith plus worker" proposal.
+
+- **Context:** the product owner requires a genuine microservices architecture.
+- **Decision:** independently deployable Node/TypeScript services under
+  `backend/services/*`, each owning its own MongoDB database and models; a
+  gateway (`backend/gateway`) that only routes, verifies access tokens, checks
+  session revocation, rate-limits and maps errors (no business logic).
+  Services listen on private interfaces and require a short-lived internal
+  token from the gateway. Shared code (`backend/shared`) is infrastructure
+  only (HTTP, logging, Redis, queue helpers); no shared Mongoose models.
+  Phase 1 ships `auth-service` (+ its BullMQ worker) and `profile-service`.
+- **Consequences:** more processes to run, deploy and observe; no
+  cross-service transactions (cross-service effects go through events/queues);
+  contracts in `packages/contracts` are the only coupling.
+- **Rejected:** a single API process (product owner requirement), serverless
   functions only (cold starts and long AI/vision jobs).
 
 ## ADR-002 MongoDB as primary database (Accepted for review)

@@ -32,6 +32,13 @@ yarn-error.*
 
 # local env files
 .env*.local
+.env
+!.env.example
+
+# backend local tooling and data (Redis binary, local Mongo/Redis data)
+backend/.tools/
+backend/.data/
+backend/**/dist/
 
 # typescript
 *.tsbuildinfo

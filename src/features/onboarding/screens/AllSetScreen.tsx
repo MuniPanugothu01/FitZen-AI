@@ -1,4 +1,6 @@
+import { useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -6,6 +8,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { OnboardingPayloadSchema } from '@fitzen/contracts';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -14,8 +17,15 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackButton } from '@/src/components/onboarding/BackButton';
 import { colors } from '@/src/constants/colors';
+import { useAuth } from '@/src/features/auth/context/AuthContext';
+import { authFlowMemory } from '@/src/features/auth/data/authFlowMemory';
 import { useOnboarding } from '@/src/features/onboarding/context/OnboardingContext';
 import { FITNESS_GOALS } from '@/src/features/onboarding/data/goals';
+import { markOnboardingCompleted } from '@/src/features/onboarding/data/onboardingStatusCache';
+import { clearSubmissionKey, getSubmissionKey } from '@/src/features/onboarding/data/submissionKey';
+import { useProfile } from '@/src/features/profile/context/ProfileContext';
+import { profileApi } from '@/src/lib/api/profileApi';
+import { describeApiError } from '@/src/lib/api/errors';
 import {
   GOAL_SUMMARY,
   SUMMARY_WORKOUTS,
@@ -30,7 +40,13 @@ export function AllSetScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { answers } = useOnboarding();
+  const { answers, draftSyncStatus, completeOnboarding } = useOnboarding();
+  const { user } = useAuth();
+  const { setConfirmed: setConfirmedProfile } = useProfile();
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
   const frameWidth = Math.min(width, 430);
   const selectedGoal = FITNESS_GOALS.find((g) => g.id === answers.fitnessGoal);
   const goal = selectedGoal
@@ -52,14 +68,52 @@ export function AllSetScreen() {
     safePush('/(onboarding)/preferences');
   };
 
-  // The payload is sent with PUT /v1/onboarding once the backend exists (Phase 3).
-  const goHome = () => {
+  // Opens the dashboard only after PUT /v1/onboarding succeeds.
+  const goHome = async () => {
+    if (submittingRef.current || submitted) return;
     if (!result.ok) {
       safePush(result.issues[0].route);
       return;
     }
-    router.replace('/(tabs)/home');
+    if (!user) {
+      // Answers stay in the local draft and are adopted by the new account.
+      authFlowMemory.setReturnAfterAuth('/(onboarding)/all-set');
+      safePush('/(auth)/login');
+      return;
+    }
+    const parsed = OnboardingPayloadSchema.safeParse(result.payload);
+    if (!parsed.success) {
+      setSubmitError(parsed.error.issues[0]?.message ?? 'Some answers need another look.');
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const key = await getSubmissionKey(user.id, parsed.data);
+      const saved = await profileApi.submitOnboarding(parsed.data, key);
+      setConfirmedProfile(saved);
+      await markOnboardingCompleted(user.id);
+      await clearSubmissionKey();
+      setSubmitted(true);
+      completeOnboarding();
+      if (router.canDismiss()) router.dismissAll();
+      router.replace('/(tabs)/home');
+    } catch (err) {
+      setSubmitError(describeApiError(err));
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
+
+  const statusText = submitting
+    ? 'Saving your profile…'
+    : !user
+      ? 'Sign in or create an account to save your plan.'
+      : draftSyncStatus === 'offline'
+        ? 'Offline — your answers are kept on this device.'
+        : null;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.black }]}>
@@ -144,7 +198,7 @@ export function AllSetScreen() {
           </Pressable>
 
           <Text style={styles.summaryHeading}>Your Profile</Text>
-          {!result.ok ? (
+          {!result.ok && !submitted ? (
             <Text style={styles.missingText}>
               Still missing: {result.issues.map((i) => i.label).join(', ')}. Tap
               Next to complete it.
@@ -221,27 +275,35 @@ export function AllSetScreen() {
             { paddingBottom: Math.max(insets.bottom, 22) },
           ]}
         >
+          {submitError ? (
+            <Text style={styles.submitError}>{submitError}</Text>
+          ) : statusText ? (
+            <Text style={styles.statusText}>{statusText}</Text>
+          ) : null}
+
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Next"
+            accessibilityState={{ busy: submitting, disabled: submitting }}
+            disabled={submitting}
             onPress={goHome}
-            style={({ pressed }) => [
-              styles.nextBtn,
-              pressed && { opacity: 0.9 },
-            ]}
+            android_ripple={{ color: 'rgba(0,0,0,0.12)' }}
+            style={styles.nextBtn}
           >
-            <Text style={styles.nextLabel}>Next</Text>
+            {submitting ? (
+              <ActivityIndicator color={colors.primaryForeground} />
+            ) : (
+              <Text style={styles.nextLabel}>Next</Text>
+            )}
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Skip"
+            disabled={submitting}
             onPress={goHome}
             hitSlop={12}
-            style={({ pressed }) => [
-              styles.skipBtn,
-              pressed && { opacity: 0.7 },
-            ]}
+            style={styles.skipBtn}
           >
             <Text style={styles.skipLabel}>Skip</Text>
           </Pressable>
@@ -435,9 +497,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 10,
   },
+  submitError: {
+    marginBottom: 10,
+    textAlign: 'center',
+    color: '#FF8A80',
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: 'Inter_500Medium',
+  },
+  statusText: {
+    marginBottom: 10,
+    textAlign: 'center',
+    color: 'rgba(255,255,255,0.55)',
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: 'Inter_400Regular',
+  },
   nextBtn: {
     height: 56,
     borderRadius: 16,
+    overflow: 'hidden',
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',

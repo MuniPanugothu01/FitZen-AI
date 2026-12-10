@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiChatFab } from '@/src/features/home/components/AiChatFab';
 import { HomeActivityCards } from '@/src/features/home/components/HomeActivityCards';
@@ -8,41 +9,48 @@ import { HomeDailyRoutine } from '@/src/features/home/components/HomeDailyRoutin
 import { HomeDateNav } from '@/src/features/home/components/HomeDateNav';
 import { HomeMealPlanCard } from '@/src/features/home/components/HomeMealPlanCard';
 import { HomeStatsHero } from '@/src/features/home/components/HomeStatsHero';
-import {
-  HOME_MEAL_PLAN,
-  type HomeMealPlanItem,
-} from '@/src/features/home/data/homeFeed';
+import { HomeStatusBanner } from '@/src/features/home/components/HomeStatusBanner';
+import { HOME_MEAL_SLOTS, type HomeMealSlot } from '@/src/features/home/data/homeFeed';
+import { buildHomeView, homeBannerState } from '@/src/features/home/utils/homeViewModel';
+import { ONBOARDING_START_ROUTE } from '@/src/features/auth/utils/postAuthRoute';
+import { useProfile } from '@/src/features/profile/context/ProfileContext';
 import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
 import { useTheme } from '@/src/theme/ThemeContext';
 import { safeNavigate, safePush } from '@/src/utils/safeNavigation';
 
 /**
- * Home feed — reference redesign (hero stats + meal plan).
+ * Home feed — reference redesign (hero stats + meal slots), driven by the
+ * signed-in user's profile and server-calculated targets.
  */
 export function HomeFeedScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const profileState = useProfile();
+  const { profile, targets, refresh } = profileState;
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), today.getDate());
   });
-  const [meals, setMeals] = useState<HomeMealPlanItem[]>(HOME_MEAL_PLAN);
-  const { refreshControl } = usePullToRefresh(() => {
+
+  const { refreshControl } = usePullToRefresh(async () => {
     const today = new Date();
-    setSelectedDate(
-      new Date(today.getFullYear(), today.getMonth(), today.getDate()),
-    );
+    setSelectedDate(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
+    await refresh({ force: true });
   });
 
-  const mealsHeight = useMemo(
-    () => Math.min(420, Math.max(220, meals.length * 96)),
-    [meals.length],
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
   );
 
-  const dateLabel = useMemo(
-    () => formatHomeDateLabel(selectedDate),
-    [selectedDate],
+  const view = useMemo(
+    () => (profile && targets ? buildHomeView({ profile, targets }) : null),
+    [profile, targets],
   );
+  const banner = homeBannerState(profileState);
+
+  const dateLabel = useMemo(() => formatHomeDateLabel(selectedDate), [selectedDate]);
 
   const shiftDay = (delta: number) => {
     setSelectedDate((current) => {
@@ -52,15 +60,7 @@ export function HomeFeedScreen() {
     });
   };
 
-  const toggleMeal = (id: string) => {
-    setMeals((current) =>
-      current.map((meal) =>
-        meal.id === id ? { ...meal, completed: !meal.completed } : meal,
-      ),
-    );
-  };
-
-  const openMealLog = (meal: HomeMealPlanItem) => {
+  const openMealLog = (meal: HomeMealSlot) => {
     safePush({
       pathname: '/meal-log',
       params: { meal: meal.title },
@@ -83,10 +83,23 @@ export function HomeFeedScreen() {
       >
         <HomeStatsHero
           topInset={Math.max(insets.top, 12)}
+          view={view}
           onSeeStats={() => {
             safePush('/stats');
           }}
         />
+
+        <HomeStatusBanner
+          state={banner}
+          onRetry={() => void refresh({ force: true })}
+          onFinishOnboarding={() => safeNavigate(ONBOARDING_START_ROUTE)}
+        />
+
+        {view?.notes.map((note) => (
+          <Text key={note} style={[styles.note, { color: colors.textMuted }]}>
+            {note}
+          </Text>
+        ))}
 
         <HomeActivityCards />
 
@@ -96,25 +109,10 @@ export function HomeFeedScreen() {
           onNext={() => shiftDay(1)}
         />
 
-        <View style={[styles.mealsScroller, { maxHeight: mealsHeight }]}>
-          <ScrollView
-            contentContainerStyle={styles.mealsList}
-            showsVerticalScrollIndicator={false}
-            nestedScrollEnabled
-            bounces
-            decelerationRate="normal"
-            scrollEventThrottle={16}
-            overScrollMode="never"
-          >
-            {meals.map((meal) => (
-              <HomeMealPlanCard
-                key={meal.id}
-                meal={meal}
-                onToggle={toggleMeal}
-                onPress={openMealLog}
-              />
-            ))}
-          </ScrollView>
+        <View style={styles.mealsList}>
+          {HOME_MEAL_SLOTS.map((meal) => (
+            <HomeMealPlanCard key={meal.id} meal={meal} onPress={openMealLog} />
+          ))}
         </View>
 
         <HomeDailyRoutine />
@@ -153,13 +151,16 @@ const styles = StyleSheet.create({
   content: {
     paddingTop: 0,
   },
-  mealsScroller: {
-    flexGrow: 0,
-    marginTop: 4,
+  note: {
+    marginHorizontal: 22,
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: 'Inter_500Medium',
   },
   mealsList: {
     paddingHorizontal: 20,
-    paddingTop: 8,
+    paddingTop: 12,
     paddingBottom: 16,
     gap: 14,
   },

@@ -23,14 +23,17 @@ function arcPath(
 }
 
 type Props = {
-  kcalLeft: number;
+  caption: string;
+  /** null renders a placeholder dash. */
+  value: number | null;
+  /** 0–1; 0 hides the progress arc. */
   progress: number;
 };
 
 /**
- * Semi-circle gauge — light track + dark progress, kcal left in the middle.
+ * Semi-circle gauge — light track + dark progress, value in the middle.
  */
-export function HomeKcalGauge({ kcalLeft, progress }: Props) {
+export function HomeKcalGauge({ caption, value: centerValue, progress }: Props) {
   const { width: screenW } = useWindowDimensions();
   const size = Math.min(220, screenW * 0.52);
   const stroke = 14;
@@ -58,19 +61,23 @@ export function HomeKcalGauge({ kcalLeft, progress }: Props) {
           fill="none"
           strokeLinecap="butt"
         />
-        <Path
-          d={value}
-          stroke="#1B2A2F"
-          strokeWidth={stroke}
-          fill="none"
-          strokeLinecap="butt"
-        />
-        <Circle cx={tip.x} cy={tip.y} r={stroke / 2 + 0.5} fill="#1B2A2F" />
+        {progress > 0 ? (
+          <>
+            <Path
+              d={value}
+              stroke="#1B2A2F"
+              strokeWidth={stroke}
+              fill="none"
+              strokeLinecap="butt"
+            />
+            <Circle cx={tip.x} cy={tip.y} r={stroke / 2 + 0.5} fill="#1B2A2F" />
+          </>
+        ) : null}
       </Svg>
 
       <View style={styles.label} pointerEvents="none">
-        <Text style={styles.caption}>Kcal left</Text>
-        <Text style={styles.value}>{kcalLeft}</Text>
+        <Text style={styles.caption}>{caption}</Text>
+        <Text style={styles.value}>{centerValue ?? '—'}</Text>
       </View>
     </View>
   );

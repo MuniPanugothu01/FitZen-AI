@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -123,16 +124,20 @@ export function AuthGradientButton({
   label,
   onPress,
   marginTop = 40,
+  loading = false,
 }: {
   label: string;
   onPress: () => void;
   marginTop?: number;
+  loading?: boolean;
 }) {
   const { width } = useWindowDimensions();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ busy: loading, disabled: loading }}
+      disabled={loading}
       onPress={onPress}
       style={[styles.button, { width: Math.min(width * 0.72, 300), marginTop }]}
     >
@@ -142,7 +147,11 @@ export function AuthGradientButton({
         end={{ x: 1, y: 0.5 }}
         style={[StyleSheet.absoluteFill, styles.buttonFill]}
       >
-        <Text style={styles.buttonText}>{label.toUpperCase()}</Text>
+        {loading ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Text style={styles.buttonText}>{label.toUpperCase()}</Text>
+        )}
       </LinearGradient>
     </Pressable>
   );
@@ -175,6 +184,11 @@ export function AuthFooterLink({
 export function AuthError({ message }: { message: string | null }) {
   if (!message) return null;
   return <Text style={styles.error}>{message}</Text>;
+}
+
+export function AuthNotice({ message }: { message: string | null }) {
+  if (!message) return null;
+  return <Text style={styles.notice}>{message}</Text>;
 }
 
 const styles = StyleSheet.create({
@@ -251,6 +265,13 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: 'Inter_500Medium',
     color: '#E5484D',
+  },
+  notice: {
+    marginTop: 14,
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: 'Inter_500Medium',
+    color: AUTH_NAVY_SOFT,
   },
   button: {
     alignSelf: 'center',

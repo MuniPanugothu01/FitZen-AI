@@ -1,23 +1,47 @@
 import { useEffect, useState } from 'react';
-import { Redirect } from 'expo-router';
+import { Redirect, type Href } from 'expo-router';
 import { BrandLoadingScreen } from '@/src/components/brand/BrandLoadingScreen';
+import { useAuth } from '@/src/features/auth/context/AuthContext';
+import { resolveSignedInRoute } from '@/src/features/auth/utils/postAuthRoute';
 
 const LAUNCH_MS = 2800;
 
 /**
- * Cold start: branded FitZen AI loading, then continue into the app.
+ * Cold start: branded loading while the stored session is restored, then
+ * route by auth state and server-confirmed onboarding status.
  */
 export default function Index() {
-  const [ready, setReady] = useState(false);
+  const { status, user } = useAuth();
+  const userId = status === 'signedIn' ? (user?.id ?? null) : null;
+  const [launchDone, setLaunchDone] = useState(false);
+  const [signedInTarget, setSignedInTarget] = useState<{ userId: string; href: Href } | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => setReady(true), LAUNCH_MS);
+    const timer = setTimeout(() => setLaunchDone(true), LAUNCH_MS);
     return () => clearTimeout(timer);
   }, []);
 
-  if (!ready) {
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    resolveSignedInRoute(userId).then((href) => {
+      if (!cancelled) setSignedInTarget({ userId, href });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const target: Href | null =
+    status === 'signedOut'
+      ? '/(onboarding)/welcome'
+      : userId && signedInTarget?.userId === userId
+        ? signedInTarget.href
+        : null;
+
+  if (!launchDone || !target) {
     return <BrandLoadingScreen />;
   }
 
-  return <Redirect href="/(onboarding)/welcome" />;
+  return <Redirect href={target} />;
 }

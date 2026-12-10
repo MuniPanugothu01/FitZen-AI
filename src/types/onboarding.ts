@@ -1,7 +1,36 @@
-export type FitnessGoalId =
-  'lose_weight' | 'gain_weight' | 'build_muscle' | 'keep_fit';
+import type {
+  Activity,
+  ActivityLevel,
+  Allergy,
+  Diet,
+  ExperienceLevel,
+  FitnessGoal,
+  Gender,
+  HealthCondition,
+  Injury,
+  Language,
+  OnboardingPayload as ContractOnboardingPayload,
+  SessionDuration,
+  UnitSystem as ContractUnitSystem,
+  WorkoutFrequency,
+  WorkoutLocation,
+} from '@fitzen/contracts';
 
-export type GenderId = 'male' | 'female' | 'not_defined';
+/** Enum ids come from the shared API contract (packages/contracts). */
+export type FitnessGoalId = FitnessGoal;
+export type GenderId = Gender;
+export type DietId = Diet;
+export type ActivityId = Activity;
+export type WorkoutFrequencyId = WorkoutFrequency;
+export type ActivityLevelId = ActivityLevel;
+export type ExperienceLevelId = ExperienceLevel;
+export type WorkoutLocationId = WorkoutLocation;
+export type SessionDurationMin = SessionDuration;
+export type AllergyId = Allergy;
+export type HealthConditionId = HealthCondition;
+export type InjuryId = Injury;
+export type LanguageId = Language;
+export type UnitSystem = ContractUnitSystem;
 
 export type BirthdayValue = {
   month: number; // 0-11
@@ -11,76 +40,6 @@ export type BirthdayValue = {
 
 export type HeightUnit = 'CM' | 'FT';
 export type WeightUnit = 'KG' | 'LBS';
-export type UnitSystem = 'metric' | 'imperial';
-
-export type DietId =
-  'non_vegetarian' | 'eggetarian' | 'vegetarian' | 'vegan' | 'pescetarian';
-
-export type ActivityId =
-  | 'running'
-  | 'walking'
-  | 'cycling'
-  | 'weightlifting'
-  | 'yoga'
-  | 'pilates'
-  | 'hiit'
-  | 'swimming'
-  | 'boot_camp'
-  | 'home_workouts'
-  | 'dance'
-  | 'community_workouts'
-  | 'other';
-
-export type WorkoutFrequencyId =
-  '1_2_days' | '3_4_days' | '5_6_days' | 'every_day';
-
-export type ActivityLevelId =
-  'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
-
-export type ExperienceLevelId = 'beginner' | 'intermediate' | 'advanced';
-
-export type WorkoutLocationId = 'home' | 'gym' | 'outdoor' | 'mixed';
-
-export type SessionDurationMin = 15 | 30 | 45 | 60 | 90;
-
-export type AllergyId =
-  | 'peanuts'
-  | 'tree_nuts'
-  | 'dairy'
-  | 'eggs'
-  | 'gluten'
-  | 'soy'
-  | 'fish'
-  | 'shellfish'
-  | 'sesame'
-  | 'none';
-
-export type HealthConditionId =
-  | 'diabetes'
-  | 'hypertension'
-  | 'heart_condition'
-  | 'thyroid'
-  | 'pcos'
-  | 'pregnancy'
-  | 'eating_disorder_history'
-  | 'none';
-
-export type InjuryId =
-  'knee' | 'back' | 'shoulder' | 'ankle' | 'wrist' | 'hip' | 'neck' | 'none';
-
-export type LanguageId =
-  | 'en'
-  | 'hi'
-  | 'ta'
-  | 'te'
-  | 'kn'
-  | 'ml'
-  | 'mr'
-  | 'bn'
-  | 'es'
-  | 'fr'
-  | 'de'
-  | 'ar';
 
 /** In-app onboarding state. Converted to `OnboardingPayload` for the API. */
 export type OnboardingAnswers = {
@@ -111,30 +70,5 @@ export type OnboardingAnswers = {
   unitSystem: UnitSystem;
 };
 
-/** `PUT /v1/onboarding` body — must match docs/architecture/07-api-contracts.md §5. */
-export type OnboardingPayload = {
-  schemaVersion: 1;
-  displayName: string;
-  fitnessGoal: FitnessGoalId;
-  gender: GenderId;
-  birthDate: string;
-  heightCm: number;
-  weightKg: number;
-  targetWeightKg: number;
-  activityLevel: ActivityLevelId;
-  experienceLevel: ExperienceLevelId;
-  workoutLocation: WorkoutLocationId;
-  workoutFrequency: WorkoutFrequencyId;
-  sessionDurationMin: SessionDurationMin;
-  activities: ActivityId[];
-  diet: DietId;
-  allergies: AllergyId[];
-  allergiesOther: string | null;
-  healthConditions: HealthConditionId[];
-  injuries: InjuryId[];
-  healthDataConsent: boolean;
-  country: string;
-  timezone: string;
-  language: LanguageId;
-  unitSystem: UnitSystem;
-};
+/** `PUT /v1/onboarding` body, defined by the shared contract. */
+export type OnboardingPayload = ContractOnboardingPayload;

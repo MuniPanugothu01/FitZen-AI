@@ -4,15 +4,24 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { useAuth } from '@/src/features/auth/context/AuthContext';
 import {
   INITIAL_ANSWERS,
   clearOnboardingAnswers,
-  loadOnboardingAnswers,
-  saveOnboardingAnswers,
+  loadOnboardingDraft,
+  saveOnboardingDraft,
 } from '@/src/features/onboarding/data/onboardingStorage';
+import {
+  fromOnboardingDraft,
+  hasOnboardingProgress,
+  toOnboardingDraft,
+} from '@/src/features/onboarding/utils/onboardingDraft';
+import { profileApi } from '@/src/lib/api/profileApi';
+import { ApiError } from '@/src/lib/api/errors';
 import type {
   ActivityId,
   AllergyId,
@@ -32,10 +41,18 @@ import type {
 type ExclusiveListKey = 'allergies' | 'healthConditions' | 'injuries';
 type ExclusiveListItem = AllergyId | HealthConditionId | InjuryId;
 
+/** Server copy of the draft; separate from the on-device copy. */
+export type DraftSyncStatus = 'local_only' | 'saving' | 'saved' | 'offline' | 'error';
+
+const DRAFT_SYNC_DEBOUNCE_MS = 1500;
+
 type OnboardingContextValue = {
   answers: OnboardingAnswers;
   /** True once saved answers have been loaded from the device. */
   hydrated: boolean;
+  draftSyncStatus: DraftSyncStatus;
+  /** Clears the draft after the server confirmed the submitted profile. */
+  completeOnboarding: () => void;
   setAnswer: <K extends keyof OnboardingAnswers>(
     key: K,
     value: OnboardingAnswers[K],
@@ -76,15 +93,30 @@ function unitsFor(system: UnitSystem) {
 }
 
 export function OnboardingProvider({ children }: { children: ReactNode }) {
+  const { status: authStatus, user } = useAuth();
+  const userId = user?.id ?? null;
+  const userDisplayName = user?.displayName ?? null;
   const [answers, setAnswers] = useState<OnboardingAnswers>(INITIAL_ANSWERS);
   const [hydrated, setHydrated] = useState(false);
+  const [reconciledFor, setReconciledFor] = useState<string | null>(null);
+  const [draftSyncStatus, setDraftSyncStatus] = useState<DraftSyncStatus>('local_only');
   const [introSlideIndex, setIntroSlideIndexState] = useState(0);
+  const ownerRef = useRef<string | null>(null);
+  const reconciledRef = useRef<string | null>(null);
+  const answersRef = useRef(answers);
+  const lastSyncedRef = useRef<string | null>(null);
+  const completedRef = useRef(false);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
 
   useEffect(() => {
     let cancelled = false;
-    loadOnboardingAnswers().then((saved) => {
+    loadOnboardingDraft().then((saved) => {
       if (cancelled) return;
-      setAnswers(saved);
+      ownerRef.current = saved.ownerUserId;
+      setAnswers(saved.answers);
       setHydrated(true);
     });
     return () => {
@@ -92,9 +124,72 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Bind the draft to the signed-in user: another user's draft is discarded,
+  // answers given before sign-in are adopted, and an empty local draft is
+  // resumed from the server copy.
   useEffect(() => {
-    if (hydrated) saveOnboardingAnswers(answers);
+    if (!hydrated || authStatus === 'restoring' || !userId || reconciledRef.current === userId) return;
+    reconciledRef.current = userId;
+    let base = answersRef.current;
+    if (ownerRef.current && ownerRef.current !== userId) {
+      base = INITIAL_ANSWERS;
+      lastSyncedRef.current = null;
+    }
+    if (!base.displayName && userDisplayName) base = { ...base, displayName: userDisplayName };
+    ownerRef.current = userId;
+    completedRef.current = false;
+    setAnswers(base);
+    setReconciledFor(userId);
+
+    if (hasOnboardingProgress(base)) return;
+    let cancelled = false;
+    profileApi
+      .getDraft()
+      .then(({ draft }) => {
+        if (cancelled || !draft || hasOnboardingProgress(answersRef.current)) return;
+        const merged = { ...answersRef.current, ...fromOnboardingDraft(draft) };
+        lastSyncedRef.current = JSON.stringify(toOnboardingDraft(merged));
+        setAnswers(merged);
+        setDraftSyncStatus('saved');
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, authStatus, userId, userDisplayName]);
+
+  useEffect(() => {
+    if (hydrated) saveOnboardingDraft({ ownerUserId: ownerRef.current, answers });
   }, [answers, hydrated]);
+
+  useEffect(() => {
+    if (!userId || reconciledFor !== userId || completedRef.current) return;
+    const draft = toOnboardingDraft(answers);
+    if (!draft) return;
+    const serialized = JSON.stringify(draft);
+    if (serialized === lastSyncedRef.current) return;
+
+    const timer = setTimeout(() => {
+      setDraftSyncStatus('saving');
+      profileApi
+        .saveDraft(draft)
+        .then(() => {
+          lastSyncedRef.current = serialized;
+          setDraftSyncStatus('saved');
+        })
+        .catch((error) => {
+          if (error instanceof ApiError && error.code === 'CONFLICT') {
+            // Onboarding already completed on the server; drafts are closed.
+            completedRef.current = true;
+            setDraftSyncStatus('saved');
+            return;
+          }
+          const offline = error instanceof ApiError && (error.kind === 'network' || error.kind === 'timeout');
+          setDraftSyncStatus(offline ? 'offline' : 'error');
+        });
+    }, DRAFT_SYNC_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [answers, userId, reconciledFor]);
 
   const setAnswer = useCallback(
     <K extends keyof OnboardingAnswers>(
@@ -192,6 +287,13 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     clearOnboardingAnswers();
   }, []);
 
+  const completeOnboarding = useCallback(() => {
+    completedRef.current = true;
+    lastSyncedRef.current = null;
+    setAnswers(INITIAL_ANSWERS);
+    clearOnboardingAnswers();
+  }, []);
+
   const setIntroSlideIndex = useCallback((index: number) => {
     setIntroSlideIndexState(Math.max(0, index));
   }, []);
@@ -200,6 +302,8 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     () => ({
       answers,
       hydrated,
+      draftSyncStatus,
+      completeOnboarding,
       setAnswer,
       toggleExclusiveItem,
       setFitnessGoal,
@@ -221,6 +325,8 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     [
       answers,
       hydrated,
+      draftSyncStatus,
+      completeOnboarding,
       setAnswer,
       toggleExclusiveItem,
       setFitnessGoal,

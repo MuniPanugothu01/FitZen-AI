@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,13 +17,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft } from 'lucide-react-native';
+import { EmailSchema } from '@fitzen/contracts';
 import { safePush } from '@/src/utils/safeNavigation';
 import {
   AUTH_MUTED,
   AUTH_NAVY,
 } from '@/src/features/auth/components/AuthFormShell';
+import { authApi } from '@/src/lib/api/authApi';
+import { describeApiError } from '@/src/lib/api/errors';
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ILLUSTRATION_RATIO = 897 / 631;
 
 /**
@@ -35,20 +38,34 @@ export function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
   const [focused, setFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/(auth)/sign-in');
   };
 
-  const sendOtp = () => {
-    const value = email.trim();
-    if (!EMAIL_PATTERN.test(value)) {
+  const sendOtp = async () => {
+    if (sending) return;
+    const parsed = EmailSchema.safeParse(email);
+    if (!parsed.success) {
       setError('Please enter a valid email address.');
       return;
     }
     setError(null);
-    safePush({ pathname: '/(auth)/verify-otp', params: { email: value } });
+    setSending(true);
+    try {
+      // Same response whether or not the account exists.
+      await authApi.forgotPassword(parsed.data);
+      safePush({
+        pathname: '/(auth)/verify-otp',
+        params: { email: parsed.data, mode: 'reset_password' },
+      });
+    } catch (err) {
+      setError(describeApiError(err));
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -135,10 +152,16 @@ export function ForgotPasswordScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Send OTP"
+            accessibilityState={{ busy: sending, disabled: sending }}
+            disabled={sending}
             onPress={sendOtp}
             style={styles.button}
           >
-            <Text style={styles.buttonText}>Send OTP</Text>
+            {sending ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.buttonText}>Send OTP</Text>
+            )}
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>

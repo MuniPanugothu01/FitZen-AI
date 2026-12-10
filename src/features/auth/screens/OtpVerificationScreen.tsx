@@ -1,5 +1,6 @@
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,36 +17,101 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft } from 'lucide-react-native';
+import { OTP_LENGTH } from '@fitzen/contracts';
 import { AUTH_NAVY } from '@/src/features/auth/components/AuthFormShell';
+import { useAuth } from '@/src/features/auth/context/AuthContext';
+import { authFlowMemory } from '@/src/features/auth/data/authFlowMemory';
+import { resolveSignedInRoute } from '@/src/features/auth/utils/postAuthRoute';
+import { authApi } from '@/src/lib/api/authApi';
+import { describeApiError } from '@/src/lib/api/errors';
 
-const OTP_LENGTH = 4;
+const RESEND_COOLDOWN_SEC = 60;
+
+type OtpMode = 'verify_email' | 'reset_password';
 
 /**
  * OTP verification — lime glow background, illustration, 4-digit code.
+ * `verify_email` completes sign-up; `reset_password` continues to a new password.
  */
 export function OtpVerificationScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const artSize = Math.min(width * 0.72, 300);
-  const { email } = useLocalSearchParams<{ email?: string }>();
+  const params = useLocalSearchParams<{ email?: string; mode?: string }>();
+  const email = params.email ?? '';
+  const mode: OtpMode = params.mode === 'verify_email' ? 'verify_email' : 'reset_password';
+  const { completeSignIn } = useAuth();
   const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SEC);
   const inputs = useRef<(ComponentRef<typeof TextInput> | null)[]>([]);
+  const verifyingRef = useRef(false);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
-    else router.replace('/(auth)/forgot-password');
+    else router.replace(mode === 'verify_email' ? '/(auth)/sign-up' : '/(auth)/forgot-password');
   };
 
-  const verify = (code: string) => {
+  const clearDigits = () => {
+    setDigits(Array(OTP_LENGTH).fill(''));
+    inputs.current[0]?.focus();
+  };
+
+  const verify = async (code: string) => {
     if (code.length < OTP_LENGTH) {
       setError(`Please enter the ${OTP_LENGTH}-digit code.`);
       return;
     }
+    if (!email) {
+      setError('Missing email address. Please go back and try again.');
+      return;
+    }
+    if (verifyingRef.current) return;
+    verifyingRef.current = true;
     setError(null);
-    if (router.canDismiss()) router.dismissAll();
-    router.replace('/(tabs)/home');
+    setNotice(null);
+    setVerifying(true);
+    try {
+      if (mode === 'verify_email') {
+        const response = await authApi.verifyEmail(email, code);
+        await completeSignIn(response);
+        const target = await resolveSignedInRoute(response.user.id);
+        if (router.canDismiss()) router.dismissAll();
+        router.replace(target);
+      } else {
+        const { resetToken } = await authApi.verifyResetCode(email, code);
+        authFlowMemory.setResetToken(resetToken);
+        router.replace('/(auth)/reset-password');
+      }
+    } catch (err) {
+      setError(describeApiError(err));
+      clearDigits();
+    } finally {
+      verifyingRef.current = false;
+      setVerifying(false);
+    }
+  };
+
+  const resend = async () => {
+    if (cooldown > 0 || !email) return;
+    setError(null);
+    try {
+      if (mode === 'verify_email') await authApi.resendVerification(email);
+      else await authApi.forgotPassword(email);
+      setNotice('If the address can receive a code, a new one is on its way.');
+      setCooldown(RESEND_COOLDOWN_SEC);
+    } catch (err) {
+      setError(describeApiError(err));
+    }
   };
 
   const setDigit = (index: number, raw: string) => {
@@ -177,14 +243,35 @@ export function OtpVerificationScreen() {
             ))}
           </View>
           {error ? <Text style={styles.error}>{error}</Text> : null}
+          {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={cooldown > 0 ? `Resend code in ${cooldown} seconds` : 'Resend code'}
+            accessibilityState={{ disabled: cooldown > 0 }}
+            disabled={cooldown > 0}
+            hitSlop={8}
+            onPress={resend}
+            style={styles.resend}
+          >
+            <Text style={[styles.resendText, cooldown > 0 && styles.resendDisabled]}>
+              {cooldown > 0 ? `Resend code in ${cooldown}s` : "Didn't get a code? Resend"}
+            </Text>
+          </Pressable>
 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Submit"
+            accessibilityState={{ busy: verifying, disabled: verifying }}
+            disabled={verifying}
             onPress={submit}
             style={styles.button}
           >
-            <Text style={styles.buttonText}>Submit</Text>
+            {verifying ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.buttonText}>Submit</Text>
+            )}
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -279,8 +366,29 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_500Medium',
     color: '#E5484D',
   },
+  notice: {
+    marginTop: 10,
+    textAlign: 'center',
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: 'Inter_500Medium',
+    color: '#3E425F',
+  },
+  resend: {
+    alignSelf: 'center',
+    marginTop: 18,
+  },
+  resendText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: 'Inter_600SemiBold',
+    color: AUTH_NAVY,
+  },
+  resendDisabled: {
+    color: '#8A8DA6',
+  },
   button: {
-    marginTop: 30,
+    marginTop: 24,
     height: 54,
     borderRadius: 12,
     backgroundColor: AUTH_NAVY,

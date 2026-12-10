@@ -1,8 +1,11 @@
 # 07 — API Contracts
 
-Status: **Proposed** (no backend yet), except where a row says the frontend side is
-Implemented. Base URL: `https://api.fitzen.app/v1` (placeholder). JSON over HTTPS.
-Schemas live in `packages/contracts` (Zod) and are shared with the app.
+Status: auth, onboarding and profile endpoints are **Implemented** in Phase 1
+(gateway + `auth-service` + `profile-service`; the exact paths are in
+`packages/contracts/src/routes.ts`). Everything else is **Proposed**. Base URL
+in development: `http://<dev machine>:8080`; production URL is a placeholder.
+JSON over HTTPS. Schemas live in `packages/contracts` (Zod) and are shared
+with the app.
 
 ## 1. Conventions
 
@@ -11,7 +14,8 @@ Schemas live in `packages/contracts` (Zod) and are shared with the app.
 - **Versioning:** path prefix `/v1`. Breaking changes go to `/v2`; `/v1` is kept
   for at least 2 app store releases.
 - **Idempotency:** `Idempotency-Key` header required on `POST` that creates
-  resources (meals, scans, bookings, proposal decisions). Stored 24 h in Redis.
+  resources (meals, scans, bookings, proposal decisions) and on `PUT /v1/onboarding`.
+  Stored 24 h per user + route in the owning service's MongoDB database.
 - **Pagination:** cursor based: `?limit=20&cursor=<opaque>`; response
   `{ "items": [], "nextCursor": "..." | null }`.
 - **Dates:** ISO 8601 UTC for timestamps; `YYYY-MM-DD` for user-local dates.
@@ -36,15 +40,18 @@ Codes: `VALIDATION_FAILED` 400, `UNAUTHENTICATED` 401, `FORBIDDEN` 403,
 
 | Screen (frontend file) | Method + path | Notes |
 | --- | --- | --- |
-| SignUp | `POST /auth/register` `{displayName, email, password}` | Returns tokens; app continues to onboarding |
-| SignIn | `POST /auth/login` `{email, password}` | Returns tokens + `onboardingCompleted` |
-| Forgot password | `POST /auth/password/forgot` `{email}` | Sends 4-digit OTP by email |
-| OTP | `POST /auth/password/verify-otp` `{email, code}` | Returns reset token |
-| New password | `POST /auth/password/reset` `{resetToken, password}` | Revokes all sessions |
-| Token refresh | `POST /auth/refresh` `{refreshToken}` | Rotation + reuse detection |
-| Log out | `POST /auth/logout` | Revokes current session |
-| Onboarding (all steps) | `PUT /onboarding` (body §5) | Validates, saves, emits `onboarding.completed` |
-| Onboarding resume | `GET /onboarding` | Returns last saved answers |
+| SignUp | `POST /v1/auth/register` `{displayName, email, password}` | **Implemented.** 202 `verification_required` for new and existing emails (no enumeration); no tokens until verified |
+| OTP (verify email) | `POST /v1/auth/verify-email` `{email, code}`, `POST /v1/auth/verify-email/resend` `{email}` | **Implemented.** Returns user + tokens |
+| SignIn | `POST /v1/auth/login` `{email, password}` | **Implemented.** Returns user + tokens; 403 `EMAIL_NOT_VERIFIED` (a new code is sent). App then calls `GET /v1/onboarding/status` |
+| Forgot password | `POST /v1/auth/password/forgot` `{email}` | **Implemented.** Always 202; 4-digit code queued |
+| OTP (reset) | `POST /v1/auth/password/verify-code` `{email, code}` | **Implemented.** Returns single-use reset token |
+| New password | `POST /v1/auth/password/reset` `{resetToken, password}` | **Implemented.** Revokes all sessions |
+| Token refresh | `POST /v1/auth/refresh` `{refreshToken}` | **Implemented.** Rotation + reuse detection (reuse revokes the session) |
+| Log out | `POST /v1/auth/logout`, `POST /v1/auth/logout-all` | **Implemented.** Revokes current / all sessions |
+| Current user | `GET /v1/auth/me`, `GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/{id}` | **Implemented** |
+| Onboarding (all steps) | `PUT /v1/onboarding` (body §5) + `Idempotency-Key` header | **Implemented.** Validates, stores profile and calorie targets; retries with the same key replay the result |
+| Onboarding resume | `GET/PUT /v1/onboarding/draft`, `GET /v1/onboarding/status` | **Implemented.** Draft closed (409) after completion |
+| Profile | `GET /v1/profile`, `PATCH /v1/profile` | **Implemented** (API only; no edit UI wired yet) |
 | Home / targets | `GET /me/targets` | Current target version |
 | Home feed | `GET /me/dashboard?date=` | Calories consumed/target, steps, workout today |
 | Edit profile | `GET /me`, `PATCH /me` `{displayName, phone, username}` | Email change needs OTP |

@@ -31,32 +31,46 @@ export const INITIAL_ANSWERS: OnboardingAnswers = {
   unitSystem: 'metric',
 };
 
-export async function loadOnboardingAnswers(): Promise<OnboardingAnswers> {
+/** Local draft; `ownerUserId` is null for answers given before sign-in. */
+export type StoredOnboardingDraft = {
+  ownerUserId: string | null;
+  answers: OnboardingAnswers;
+};
+
+const EMPTY_DRAFT: StoredOnboardingDraft = { ownerUserId: null, answers: INITIAL_ANSWERS };
+
+function normalizeAnswers(raw: Partial<OnboardingAnswers>): OnboardingAnswers {
+  // Pre-alignment builds stored the diet id `everything`.
+  if ((raw.diet as string | null | undefined) === 'everything') {
+    raw.diet = 'non_vegetarian';
+  }
+  return { ...INITIAL_ANSWERS, ...raw };
+}
+
+export async function loadOnboardingDraft(): Promise<StoredOnboardingDraft> {
   try {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_ANSWERS;
-    const parsed = JSON.parse(raw) as Partial<OnboardingAnswers>;
-    // Pre-alignment builds stored the diet id `everything`.
-    if ((parsed.diet as string | null | undefined) === 'everything') {
-      parsed.diet = 'non_vegetarian';
+    if (!raw) return EMPTY_DRAFT;
+    const parsed = JSON.parse(raw) as Partial<StoredOnboardingDraft> & Partial<OnboardingAnswers>;
+    if (parsed && typeof parsed === 'object' && 'answers' in parsed && parsed.answers) {
+      return {
+        ownerUserId: typeof parsed.ownerUserId === 'string' ? parsed.ownerUserId : null,
+        answers: normalizeAnswers(parsed.answers),
+      };
     }
-    return { ...INITIAL_ANSWERS, ...parsed };
+    // Earlier builds stored the answers object directly, without an owner.
+    return { ownerUserId: null, answers: normalizeAnswers(parsed as Partial<OnboardingAnswers>) };
   } catch {
-    return INITIAL_ANSWERS;
+    return EMPTY_DRAFT;
   }
 }
 
-export async function saveOnboardingAnswers(answers: OnboardingAnswers) {
+export async function saveOnboardingDraft(draft: StoredOnboardingDraft) {
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(answers));
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
   } catch {
     // Persistence is best effort; the in-memory state stays authoritative.
   }
-}
-
-/** Starts a fresh onboarding draft, e.g. right after sign up. */
-export async function startOnboardingDraft(patch: Partial<OnboardingAnswers>) {
-  await saveOnboardingAnswers({ ...INITIAL_ANSWERS, ...patch });
 }
 
 export async function clearOnboardingAnswers() {

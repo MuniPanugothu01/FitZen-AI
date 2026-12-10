@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
+import { PASSWORD_MIN_LENGTH, RegisterRequestSchema } from '@fitzen/contracts';
 import {
   AuthError,
   AuthFooterLink,
@@ -8,9 +9,8 @@ import {
   AuthGradientButton,
   AuthInput,
 } from '@/src/features/auth/components/AuthFormShell';
-import { startOnboardingDraft } from '@/src/features/onboarding/data/onboardingStorage';
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { authApi } from '@/src/lib/api/authApi';
+import { describeApiError } from '@/src/lib/api/errors';
 
 /**
  * Create account — same lime header + white sheet as Sign In.
@@ -21,32 +21,44 @@ export function SignUpScreen() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const clearError = () => {
     if (error) setError(null);
   };
 
-  const submit = () => {
+  const submit = async () => {
+    if (submitting) return;
     if (name.trim().length < 2) {
       setError('Please enter your full name.');
       return;
     }
-    if (!EMAIL_PATTERN.test(email.trim())) {
-      setError('Please enter a valid email address.');
-      return;
-    }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (password.length < PASSWORD_MIN_LENGTH) {
+      setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters.`);
       return;
     }
     if (password !== confirm) {
       setError('Passwords do not match.');
       return;
     }
+    const parsed = RegisterRequestSchema.safeParse({ displayName: name, email, password });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Please check your details.');
+      return;
+    }
     setError(null);
-    startOnboardingDraft({ displayName: name.trim() }).finally(() => {
-      router.replace('/(onboarding)/welcome');
-    });
+    setSubmitting(true);
+    try {
+      await authApi.register(parsed.data);
+      router.push({
+        pathname: '/(auth)/verify-otp',
+        params: { email: parsed.data.email, mode: 'verify_email' },
+      });
+    } catch (err) {
+      setError(describeApiError(err));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -114,7 +126,7 @@ export function SignUpScreen() {
 
       <AuthError message={error} />
 
-      <AuthGradientButton label="Sign Up" onPress={submit} marginTop={36} />
+      <AuthGradientButton label="Sign Up" onPress={submit} marginTop={36} loading={submitting} />
 
       <View style={styles.flex} />
 

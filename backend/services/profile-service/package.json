@@ -1,0 +1,20 @@
+{
+  "name": "@fitzen/profile-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "start": "node dist/main.js",
+    "build": "node ../../scripts/build.mjs src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fitzen/backend-shared": "*",
+    "@fitzen/contracts": "file:../../../packages/contracts",
+    "express": "^5.3.0",
+    "mongoose": "^9.13.4",
+    "zod": "^4.6.7"
+  }
+}

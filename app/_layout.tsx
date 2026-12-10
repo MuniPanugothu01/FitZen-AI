@@ -13,6 +13,8 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { APP_NAME } from '@/src/constants/app';
+import { AuthProvider } from '@/src/features/auth/context/AuthContext';
+import { ProfileProvider } from '@/src/features/profile/context/ProfileContext';
 import { ThemeProvider, useTheme } from '@/src/theme/ThemeContext';
 
 SplashScreen.preventAutoHideAsync().catch(() => {
@@ -63,7 +65,11 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <RootNavigator />
+      <AuthProvider>
+        <ProfileProvider>
+          <RootNavigator />
+        </ProfileProvider>
+      </AuthProvider>
     </ThemeProvider>
   );
 }
