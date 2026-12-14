@@ -7,7 +7,10 @@
     "shared",
     "gateway",
     "services/auth-service",
-    "services/profile-service"
+    "services/profile-service",
+    "services/ai-orchestrator",
+    "services/social-service",
+    "services/nutrition-service"
   ],
   "scripts": {
     "setup": "npm --prefix ../packages/contracts install && npm install",
@@ -17,6 +20,10 @@
     "dev:auth": "npm run dev -w @fitzen/auth-service",
     "dev:auth-worker": "npm run dev:worker -w @fitzen/auth-service",
     "dev:profile": "npm run dev -w @fitzen/profile-service",
+    "dev:ai": "npm run dev -w @fitzen/ai-orchestrator",
+    "dev:ai-worker": "npm run dev:worker -w @fitzen/ai-orchestrator",
+    "dev:social": "npm run dev -w @fitzen/social-service",
+    "dev:nutrition": "npm run dev -w @fitzen/nutrition-service",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present && npm run test:e2e && npm --prefix ../packages/contracts test",
     "test:e2e": "vitest run --config e2e/vitest.config.ts",
@@ -24,9 +31,12 @@
     "keys:generate": "node scripts/generate-dev-keys.mjs",
     "queue:proof": "npm run queue:proof -w @fitzen/auth-service",
     "queue:inspect": "npm run queue:inspect -w @fitzen/auth-service",
-    "smoke:frontend": "tsx --tsconfig ../tsconfig.json scripts/frontend-smoke.ts"
+    "smoke:frontend": "tsx --tsconfig ../tsconfig.json scripts/frontend-smoke.ts",
+    "verify:cloud": "tsx --env-file=.env scripts/verify-cloud.ts",
+    "lint": "expo lint"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",

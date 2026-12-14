@@ -395,3 +395,56 @@ The model never supplies calorie numbers. The nutrition engine computes them.
 
 The worker maps labels to `foods` catalogue entries; calories always come from the
 catalogue, never from the model.
+
+## 5. Implemented in Phase 2: plan generation contracts
+
+Source of truth: `packages/contracts/src/ai.ts`. No agent tools exist yet;
+plan agents receive prepared input and return structured output only.
+
+### 5.1 User context (profile-service → orchestrator)
+
+`GET /internal/v1/users/:userId/ai-context?purpose=plan_generation`, header
+`x-service-auth` (ADR-013). Response `AiUserContextSchema`, `contextVersion: 1`:
+`profileVersion`, `isMinor`, `ageBand` (13-17, 18-29, 30-44, 45-59, 60+), goal,
+experience, location, frequency, session length, activities, diet, allergies
+(enum values only), `hasOtherAllergies` (the free-text note is withheld),
+injuries, `healthFlags` (pregnancy, eating_disorder_history, cardiometabolic;
+empty without consent), language, unit system, and the server-calculated
+targets. Never included: name, email, birth date, height, weight, country,
+timezone, raw health conditions.
+
+### 5.2 Agent outputs (strict structured output)
+
+- `NutritionAgentOutputSchema`: summary, exactly 4 meals (breakfast, lunch,
+  dinner, snack) with title, description, key ingredients; up to 3 tips.
+- `WorkoutAgentOutputSchema`: summary; 1–7 sessions (day 1–7, title, focus,
+  2–8 exercises with name + prescription, notes); up to 3 safety notes.
+
+The provider receives a JSON schema derived from these Zod schemas with every
+property required and `additionalProperties: false`; length limits are checked
+by Zod afterwards.
+
+### 5.3 Stored plan and status API
+
+Plans add code-calculated fields: `mealBudgets`, `dailyCalories`,
+`splitVersion` (nutrition) and `sessionsPerWeek`, `sessionDurationMin`
+(workout). `GET /v1/ai/plan` returns `PlanStatusResponseSchema`
+(`status`: none, queued, generating, ready, failed, not_eligible, unavailable;
+`provider`: groq, mock or null; `canRegenerate`). `POST /v1/ai/plan/regenerate`
+returns 202 with the same shape; 409 while a request is active, 429 after the
+daily limit, 404 `PROFILE_NOT_FOUND` before onboarding, 503 `AI_UNAVAILABLE`
+when disabled.
+
+### 5.4 Plan ownership (contract for future services)
+
+`plan_runs` in `fitzen_ai` holds **proposals**. When the owning services are
+built:
+
+| Service | Will own | Accepts from orchestrator | User action |
+| --- | --- | --- | --- |
+| nutrition-service | accepted meal plans, meal logs | `POST /internal/v1/users/:userId/meal-plan-proposals` (NutritionPlan + runId + rulesVersion) | accept / reject (ADR-007) |
+| workout-service | accepted workout plans, sessions | `POST /internal/v1/users/:userId/workout-plan-proposals` (WorkoutPlan + runId + rulesVersion) | accept / reject |
+
+Both endpoints must be idempotent on `runId`, re-run their own deterministic
+validation, and use per-user service tokens like ADR-013. These services do
+not exist yet; nothing calls these endpoints today.

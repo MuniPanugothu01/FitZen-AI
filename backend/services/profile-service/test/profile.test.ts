@@ -94,7 +94,7 @@ describe('onboarding submission', () => {
       isMinor: false,
       version: 1,
     });
-    expect(res.body.targets).toMatchObject({ method: 'mifflin_st_jeor', methodVersion: 1 });
+    expect(res.body.targets).toMatchObject({ method: 'mifflin_st_jeor', methodVersion: 2 });
     expect(res.body.targets.calories).toBeGreaterThan(1200);
 
     const raw = await h.conn.db!.collection('profiles').findOne({ userId });

@@ -10,13 +10,24 @@ import {
   INTERNAL_AUTH_HEADER,
   getContext,
   signInternalToken,
+  traceHeaders,
   type Logger,
 } from '@fitzen/backend-shared';
 
 export type UpstreamTarget = { name: string; baseUrl: string; audience: string };
 
 /** Response headers the gateway passes back from services. */
-const PASS_THROUGH_RESPONSE_HEADERS = ['content-type', 'retry-after', 'ratelimit-limit', 'ratelimit-remaining', 'idempotent-replayed'];
+const PASS_THROUGH_RESPONSE_HEADERS = [
+  'content-type',
+  'retry-after',
+  'ratelimit-limit',
+  'ratelimit-remaining',
+  'idempotent-replayed',
+  'cache-control',
+  'etag',
+];
+/** Binary bodies the gateway relays byte-for-byte (everything else is text/JSON). */
+const BINARY_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
@@ -44,6 +55,7 @@ export function forwardTo(
       accept: 'application/json',
       [REQUEST_ID_HEADER]: ctx.requestId,
       [CORRELATION_ID_HEADER]: ctx.correlationId,
+      ...traceHeaders(),
       [INTERNAL_AUTH_HEADER]: await signInternalToken(options.internalSecret, target.audience, {
         userId: ctx.userId,
         sessionId: ctx.sessionId,
@@ -76,7 +88,7 @@ export function forwardTo(
     } catch (err) {
       const timedOut = (err as Error).name === 'TimeoutError';
       options.logger.warn(
-        { requestId: ctx.requestId, upstream: target.name, timedOut, durationMs: Date.now() - started },
+        { event: timedOut ? 'upstream.timeout' : 'upstream.failed', upstream: target.name, timedOut, durationMs: Date.now() - started },
         'upstream request failed',
       );
       return next(
@@ -86,9 +98,19 @@ export function forwardTo(
       );
     }
 
+    const contentType = upstream.headers.get('content-type') ?? '';
+    if (upstream.ok && BINARY_CONTENT_TYPES.some((type) => contentType.startsWith(type))) {
+      const bytes = Buffer.from(await upstream.arrayBuffer());
+      for (const name of PASS_THROUGH_RESPONSE_HEADERS) {
+        const value = upstream.headers.get(name);
+        if (value) res.setHeader(name, value);
+      }
+      return res.status(upstream.status).end(bytes);
+    }
+
     const text = await upstream.text();
     if (upstream.headers.get(INTERNAL_AUTH_ERROR_HEADER)) {
-      options.logger.error({ requestId: ctx.requestId, upstream: target.name }, 'upstream rejected internal credentials');
+      options.logger.error({ event: 'security.internal_auth_rejected', upstream: target.name }, 'upstream rejected internal credentials');
       return next(new AppError(502, 'UPSTREAM_UNAVAILABLE', 'Service temporarily unavailable. Please try again.'));
     }
     const isJson = upstream.headers.get('content-type')?.includes('application/json') ?? false;

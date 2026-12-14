@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Bell, Leaf } from 'lucide-react-native';
 import { APP_NAME } from '@/src/constants/app';
+import { DEFAULT_AVATAR, useAvatarSource } from '@/src/features/profile/hooks/useAvatarSource';
 import { useTheme } from '@/src/theme/ThemeContext';
 
 type Props = {
@@ -19,6 +20,7 @@ export function HomeTopHeader({
   notificationCount = 3,
 }: Props) {
   const { colors } = useTheme();
+  const avatarSource = useAvatarSource();
   const badgeLabel =
     notificationCount > 99 ? '99+' : String(notificationCount);
 
@@ -33,7 +35,8 @@ export function HomeTopHeader({
       >
         <View style={[styles.avatarRing, { backgroundColor: colors.surface }]}>
           <Image
-            source={require('../../../../assets/avatars/dummy-user.jpg')}
+            source={avatarSource}
+            placeholder={DEFAULT_AVATAR}
             style={styles.avatar}
             contentFit="cover"
             accessibilityIgnoresInvertColors

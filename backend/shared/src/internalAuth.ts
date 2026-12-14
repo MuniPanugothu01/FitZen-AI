@@ -75,6 +75,68 @@ export function requireInternalAuth(options: { secret: string; audience: string 
   };
 }
 
+export const SERVICE_AUTH_HEADER = 'x-service-auth';
+
+export type ServiceTokenClaims = {
+  /** Calling service, e.g. `fitzen-ai-orchestrator`. */
+  issuer: string;
+  /** Receiving service and capability, e.g. `profile-service`. */
+  audience: string;
+  /** Single permission, e.g. `profile:ai-context:read`. */
+  scope: string;
+  /** The one user this call is about. */
+  userId: string;
+  requestId: string;
+};
+
+/**
+ * Service-to-service token for background work that has no user session.
+ * Uses its own secret (never the gateway secret), a fixed scope and a single
+ * user subject, so a leaked token cannot read other users or other APIs.
+ */
+export async function signServiceToken(secret: string, claims: ServiceTokenClaims): Promise<string> {
+  return new SignJWT({ rid: claims.requestId, scope: claims.scope })
+    .setProtectedHeader({ alg: ALGORITHM })
+    .setIssuer(claims.issuer)
+    .setAudience(claims.audience)
+    .setSubject(claims.userId)
+    .setIssuedAt()
+    .setExpirationTime(`${TTL_SECONDS}s`)
+    .sign(keyFor(secret));
+}
+
+/**
+ * Accepts only tokens from `issuer` with exactly `scope`, and only when the
+ * token subject equals the `:userId` route parameter.
+ */
+export function requireServiceAuth(options: { secret: string; issuer: string; audience: string; scope: string }): RequestHandler {
+  return async (req, res, next) => {
+    const token = req.header(SERVICE_AUTH_HEADER);
+    const reject = () => {
+      res.setHeader(INTERNAL_AUTH_ERROR_HEADER, '1');
+      next(new AppError(401, 'UNAUTHENTICATED', 'Invalid service credentials.'));
+    };
+    if (!token) return reject();
+    try {
+      const { payload } = await jwtVerify(token, keyFor(options.secret), {
+        issuer: options.issuer,
+        audience: options.audience,
+        algorithms: [ALGORITHM],
+        maxTokenAge: `${TTL_SECONDS}s`,
+      });
+      const pathUser = (req.params as Record<string, string | undefined>).userId;
+      if (payload.scope !== options.scope || typeof payload.sub !== 'string' || payload.sub !== pathUser) {
+        next(new AppError(403, 'FORBIDDEN', 'This credential cannot access that resource.'));
+        return;
+      }
+      getContext(res).userId = payload.sub;
+      next();
+    } catch {
+      reject();
+    }
+  };
+}
+
 /** Requires an authenticated end user on an internally authenticated request. */
 export const requireUser: RequestHandler = (_req, res, next) => {
   const ctx = getContext(res);

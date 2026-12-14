@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { PermanentEmailError, SmtpAdapter, verificationEmail, type SmtpTransport } from '../src/email';
+import {
+  PermanentEmailError,
+  SmtpAdapter,
+  TestDomainRoutingAdapter,
+  isReservedTestAddress,
+  verificationEmail,
+  type EmailAdapter,
+  type SmtpTransport,
+} from '../src/email';
 import { loadConfig } from '../src/config';
 
 const message = verificationEmail('user@example.com', '1234', 10);
@@ -46,6 +54,25 @@ describe('SmtpAdapter', () => {
       expect(failure).not.toBeInstanceOf(PermanentEmailError);
       expect((failure as Error).message).not.toContain('user@example.com');
     }
+  });
+});
+
+describe('TestDomainRoutingAdapter', () => {
+  it('sends reserved test domains to the dev mailbox and real addresses to the provider', async () => {
+    const calls: string[] = [];
+    const fake = (name: string): EmailAdapter => ({
+      name,
+      send: async (m) => {
+        calls.push(`${name}:${m.to}`);
+        return { adapter: name, delivered: name === 'smtp' };
+      },
+    });
+    const adapter = new TestDomainRoutingAdapter(fake('smtp'), fake('dev-mailbox'));
+    await adapter.send(verificationEmail('a@example.com', '1234', 10));
+    await adapter.send(verificationEmail('b@qa.test', '1234', 10));
+    await adapter.send(verificationEmail('c@gmail.com', '1234', 10));
+    expect(calls).toEqual(['dev-mailbox:a@example.com', 'dev-mailbox:b@qa.test', 'smtp:c@gmail.com']);
+    expect(isReservedTestAddress('someone@example.company.com')).toBe(false);
   });
 });
 

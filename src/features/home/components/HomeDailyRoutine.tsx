@@ -4,42 +4,45 @@ import { Clock3 } from 'lucide-react-native';
 import { useTheme } from '@/src/theme/ThemeContext';
 import type { ThemeColors } from '@/src/theme/tokens';
 
-type RoutineItem = {
+/** `kind` picks the reference icon: workouts use the activity icon, habits the water icon. */
+export type RoutineItem = {
   id: string;
   title: string;
+  /** Second line (session focus, or a habit note). */
   streak: string;
   duration: string;
-  icon: number;
-  iconBg: string;
+  kind: 'workout' | 'habit';
 };
 
-const ROUTINES: RoutineItem[] = [
-  {
-    id: 'meditate',
-    title: 'Meditate and relax.',
-    streak: 'Streak 5 days',
-    duration: '20 Min',
+const ICONS = {
+  workout: {
     icon: require('../../../../assets/images/home/routine/meditate.png'),
     iconBg: '#E4F3FC',
+    iconBgDark: 'rgba(107,182,232,0.18)',
   },
-  {
-    id: 'water',
-    title: 'Drink a glass of water.',
-    streak: 'Streak 2 days',
-    duration: '5 Min',
+  habit: {
     icon: require('../../../../assets/images/home/routine/water.png'),
     iconBg: '#F0E9FA',
+    iconBgDark: 'rgba(176,138,217,0.18)',
   },
+} as const;
+
+const DEFAULT_ROUTINES: RoutineItem[] = [
+  { id: 'meditate', title: 'Meditate and relax.', streak: 'Daily habit', duration: '20 Min', kind: 'workout' },
+  { id: 'water', title: 'Drink a glass of water.', streak: 'Daily habit', duration: '5 Min', kind: 'habit' },
 ];
 
 type Props = {
+  /** Routine from the user's plan; the default habits are shown until a plan exists. */
+  items?: RoutineItem[] | null;
   onSeeAll?: () => void;
 };
 
 /**
  * Daily Routine list — header + pill cards matching reference icons.
  */
-export function HomeDailyRoutine({ onSeeAll }: Props) {
+export function HomeDailyRoutine({ items, onSeeAll }: Props) {
+  const routines = items && items.length > 0 ? items : DEFAULT_ROUTINES;
   const { colors, isDark } = useTheme();
   const styles = createStyles(colors, isDark);
 
@@ -58,7 +61,7 @@ export function HomeDailyRoutine({ onSeeAll }: Props) {
       </View>
 
       <View style={styles.list}>
-        {ROUTINES.map((item) => (
+        {routines.map((item) => (
           <Pressable
             key={item.id}
             accessibilityRole="button"
@@ -70,15 +73,13 @@ export function HomeDailyRoutine({ onSeeAll }: Props) {
                 styles.iconCircle,
                 {
                   backgroundColor: isDark
-                    ? item.id === 'meditate'
-                      ? 'rgba(107,182,232,0.18)'
-                      : 'rgba(176,138,217,0.18)'
-                    : item.iconBg,
+                    ? ICONS[item.kind].iconBgDark
+                    : ICONS[item.kind].iconBg,
                 },
               ]}
             >
               <Image
-                source={item.icon}
+                source={ICONS[item.kind].icon}
                 contentFit="contain"
                 style={styles.iconImage}
               />

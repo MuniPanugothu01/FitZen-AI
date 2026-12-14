@@ -13,7 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft } from 'lucide-react-native';
+import { Camera, ChevronLeft } from 'lucide-react-native';
 import {
   ACTIVITY_LEVELS,
   DIETS,
@@ -26,6 +26,8 @@ import {
 } from '@fitzen/contracts';
 import { useAuth } from '@/src/features/auth/context/AuthContext';
 import { useProfile } from '@/src/features/profile/context/ProfileContext';
+import { DEFAULT_AVATAR, useAvatarSource } from '@/src/features/profile/hooks/useAvatarSource';
+import { isPhotoPickerAvailable, pickAvatar } from '@/src/features/profile/utils/pickPhoto';
 import {
   buildProfileUpdate,
   heightUnit,
@@ -101,7 +103,9 @@ function EditForm({ profile, offline }: { profile: Profile; offline: boolean }) 
   const { colors } = useTheme();
   const styles = createStyles(colors);
   const { user } = useAuth();
-  const { update, refresh } = useProfile();
+  const { update, refresh, uploadAvatar } = useProfile();
+  const avatarSource = useAvatarSource();
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [form, setForm] = useState<ProfileEditForm>(() => toEditForm(profile));
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -112,6 +116,28 @@ function EditForm({ profile, offline }: { profile: Profile; offline: boolean }) 
   const set = <K extends keyof ProfileEditForm>(key: K, value: ProfileEditForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
+  };
+
+  const changePhoto = async () => {
+    if (uploadingPhoto) return;
+    if (offline) {
+      Alert.alert('You’re offline', 'Connect to the internet to change your photo.');
+      return;
+    }
+    if (!isPhotoPickerAvailable()) {
+      Alert.alert('Update needed', 'This version of the app can’t open your photos yet. Install the latest build and try again.');
+      return;
+    }
+    try {
+      const photo = await pickAvatar();
+      if (!photo) return;
+      setUploadingPhoto(true);
+      await uploadAvatar({ mimeType: photo.mimeType, data: photo.data });
+    } catch (err) {
+      Alert.alert('Photo not updated', err instanceof ApiError ? describeApiError(err) : 'We couldn’t use that photo. Try another one.');
+    } finally {
+      setUploadingPhoto(false);
+    }
   };
 
   const save = async () => {
@@ -156,11 +182,29 @@ function EditForm({ profile, offline }: { profile: Profile; offline: boolean }) 
         <View style={styles.avatarBlock}>
           <View style={styles.avatarWrap}>
             <Image
-              source={require('../../../../assets/avatars/dummy-user.jpg')}
+              source={avatarSource}
+              placeholder={DEFAULT_AVATAR}
               style={styles.avatar}
               contentFit="cover"
+              transition={150}
             />
+            {uploadingPhoto ? (
+              <View style={styles.avatarBusy}>
+                <ActivityIndicator color="#FFFFFF" />
+              </View>
+            ) : null}
           </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change profile photo"
+            accessibilityState={{ disabled: uploadingPhoto || offline, busy: uploadingPhoto }}
+            disabled={uploadingPhoto}
+            onPress={changePhoto}
+            hitSlop={8}
+            style={styles.cameraBadge}
+          >
+            <Camera size={19} color={colors.primaryForeground} strokeWidth={2.5} />
+          </Pressable>
         </View>
 
         <View style={styles.fieldsCard}>
@@ -430,6 +474,31 @@ function createStyles(colors: ThemeColors) {
     avatar: {
       width: '100%',
       height: '100%',
+    },
+    avatarBusy: {
+      ...StyleSheet.absoluteFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(0,0,0,0.35)',
+    },
+    cameraBadge: {
+      position: 'absolute',
+      right: -2,
+      bottom: 0,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.primary,
+      borderWidth: 4,
+      borderColor: colors.background,
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.18,
+      shadowRadius: 4,
+      elevation: 4,
+      zIndex: 2,
     },
     fieldsCard: {
       backgroundColor: colors.card,

@@ -26,8 +26,18 @@ describe('calculateTargets (Mifflin-St Jeor v1)', () => {
     expect(t.fatG).toBe(Math.round((2759 * 0.25) / 9));
     expect(t.carbsG).toBe(Math.round((2759 - 112 * 4 - t.fatG * 9) / 4));
     expect(t.method).toBe('mifflin_st_jeor');
-    expect(t.methodVersion).toBe(1);
+    expect(t.methodVersion).toBe(2);
     expect(t.calculatedAt).toBe(NOW.toISOString());
+  });
+
+  it('sets a daily water target from weight and activity', () => {
+    // 80 kg * 35 = 2800 + 500 (moderate) = 3300 ml
+    expect(calculateTargets(base, NOW).waterMl).toBe(3300);
+    expect(calculateTargets({ ...base, activityLevel: 'sedentary' }, NOW).waterMl).toBe(2800);
+    expect(calculateTargets({ ...base, weightKg: 35, activityLevel: 'sedentary' }, NOW).waterMl).toBe(1500);
+    expect(calculateTargets({ ...base, weightKg: 140, activityLevel: 'very_active' }, NOW).waterMl).toBe(4000);
+    const heart = calculateTargets({ ...base, healthConditions: ['heart_condition'] }, NOW);
+    expect(heart.restrictions).toContain('fluid_guidance_clinician');
   });
 
   it('is deterministic', () => {

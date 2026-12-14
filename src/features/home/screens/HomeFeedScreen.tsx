@@ -8,11 +8,18 @@ import { HomeActivityCards } from '@/src/features/home/components/HomeActivityCa
 import { HomeDailyRoutine } from '@/src/features/home/components/HomeDailyRoutine';
 import { HomeDateNav } from '@/src/features/home/components/HomeDateNav';
 import { HomeMealPlanCard } from '@/src/features/home/components/HomeMealPlanCard';
+import { usePlanStatus } from '@/src/features/home/hooks/usePlanStatus';
+import { mealSlotView, routineItems } from '@/src/features/home/utils/planViewModel';
+import { aiApi } from '@/src/lib/api/aiApi';
 import { HomeStatsHero } from '@/src/features/home/components/HomeStatsHero';
 import { HomeStatusBanner } from '@/src/features/home/components/HomeStatusBanner';
 import { HOME_MEAL_SLOTS, type HomeMealSlot } from '@/src/features/home/data/homeFeed';
 import { buildHomeView, homeBannerState } from '@/src/features/home/utils/homeViewModel';
 import { ONBOARDING_START_ROUTE } from '@/src/features/auth/utils/postAuthRoute';
+import { useDayLog } from '@/src/features/meal-log/data/dayLogStore';
+import { useAccessToken } from '@/src/features/meal-log/hooks/useAccessToken';
+import { nutritionApi } from '@/src/lib/api/nutritionApi';
+import { localDateKey, slotEntries } from '@/src/features/meal-log/utils/mealLogViewModel';
 import { useProfile } from '@/src/features/profile/context/ProfileContext';
 import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
 import { useTheme } from '@/src/theme/ThemeContext';
@@ -32,17 +39,57 @@ export function HomeFeedScreen() {
     return new Date(today.getFullYear(), today.getMonth(), today.getDate());
   });
 
+  const planStatus = usePlanStatus({
+    enabled: profileState.status === 'ready' && !profileState.fromCache,
+    onboardingCompletedAt: profile?.onboardingCompletedAt ?? null,
+  });
+  const refreshPlan = planStatus.refresh;
+  const dateKey = localDateKey(selectedDate);
+  const dayLog = useDayLog(dateKey);
+  const refreshDay = dayLog.refresh;
+
   const { refreshControl } = usePullToRefresh(async () => {
     const today = new Date();
     setSelectedDate(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
-    await refresh({ force: true });
+    await Promise.all([refresh({ force: true }), refreshPlan(), refreshDay()]);
   });
 
   useFocusEffect(
     useCallback(() => {
       void refresh();
-    }, [refresh]),
+      void refreshPlan();
+      void refreshDay();
+    }, [refresh, refreshPlan, refreshDay]),
   );
+
+  const { plan, imageToken } = planStatus;
+  const accessToken = useAccessToken();
+  const meals = useMemo(
+    () =>
+      HOME_MEAL_SLOTS.map((meal) => {
+        const slot = mealSlotView(meal.id, plan, targets?.calories ?? null);
+        const logged = slotEntries(dayLog.day, meal.id);
+        // What was eaten wins; then the plan's own photo; then a photo of the planned dish.
+        const loggedFood = logged.entries.at(-1)?.food;
+        const plannedTitle = plan?.status === 'ready' ? plan.plan?.nutrition?.meals.find((m) => m.slot === meal.id)?.title : undefined;
+        const photo = loggedFood?.imageUrl
+          ? { uri: loggedFood.imageUrl }
+          : loggedFood && accessToken
+            ? nutritionApi.foodPhotoSource(loggedFood.name, accessToken)
+            : slot.imagePath && imageToken
+              ? aiApi.planImageSource(slot.imagePath, imageToken)
+              : plannedTitle && accessToken
+                ? nutritionApi.foodPhotoSource(plannedTitle, accessToken)
+                : null;
+        const subtitle = logged.entries.length
+          ? `Logged ${logged.kcal} kcal · ${logged.entries.length} ${logged.entries.length === 1 ? 'item' : 'items'}`
+          : slot.subtitle;
+        return { meal, subtitle, photo };
+      }),
+    [plan, imageToken, targets?.calories, dayLog.day, accessToken],
+  );
+  const routine = useMemo(() => routineItems(plan), [plan]);
+  const mealsHeight = Math.min(420, Math.max(220, meals.length * 96));
 
   const view = useMemo(
     () => (profile && targets ? buildHomeView({ profile, targets }) : null),
@@ -63,7 +110,7 @@ export function HomeFeedScreen() {
   const openMealLog = (meal: HomeMealSlot) => {
     safePush({
       pathname: '/meal-log',
-      params: { meal: meal.title },
+      params: { meal: meal.title, slot: meal.id, date: dateKey },
     });
   };
 
@@ -84,6 +131,7 @@ export function HomeFeedScreen() {
         <HomeStatsHero
           topInset={Math.max(insets.top, 12)}
           view={view}
+          eaten={dayLog.day?.totals ?? null}
           onSeeStats={() => {
             safePush('/stats');
           }}
@@ -101,7 +149,7 @@ export function HomeFeedScreen() {
           </Text>
         ))}
 
-        <HomeActivityCards />
+        <HomeActivityCards waterMl={targets?.waterMl ?? null} />
 
         <HomeDateNav
           label={dateLabel}
@@ -109,13 +157,29 @@ export function HomeFeedScreen() {
           onNext={() => shiftDay(1)}
         />
 
-        <View style={styles.mealsList}>
-          {HOME_MEAL_SLOTS.map((meal) => (
-            <HomeMealPlanCard key={meal.id} meal={meal} onPress={openMealLog} />
-          ))}
+        <View style={[styles.mealsScroller, { maxHeight: mealsHeight }]}>
+          <ScrollView
+            contentContainerStyle={styles.mealsList}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
+            bounces
+            decelerationRate="normal"
+            scrollEventThrottle={16}
+            overScrollMode="never"
+          >
+            {meals.map(({ meal, subtitle, photo }) => (
+              <HomeMealPlanCard
+                key={meal.id}
+                meal={meal}
+                subtitle={subtitle}
+                photo={photo}
+                onPress={openMealLog}
+              />
+            ))}
+          </ScrollView>
         </View>
 
-        <HomeDailyRoutine />
+        <HomeDailyRoutine items={routine} />
       </ScrollView>
 
       <AiChatFab onPress={() => safeNavigate('/ai-chat')} />
@@ -158,9 +222,13 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: 'Inter_500Medium',
   },
+  mealsScroller: {
+    flexGrow: 0,
+    marginTop: 4,
+  },
   mealsList: {
     paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingTop: 8,
     paddingBottom: 16,
     gap: 14,
   },

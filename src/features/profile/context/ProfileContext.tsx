@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { ProfileResponse, ProfileUpdate } from '@fitzen/contracts';
+import type { AvatarUpload, ProfileResponse, ProfileUpdate } from '@fitzen/contracts';
 import { useAuth } from '@/src/features/auth/context/AuthContext';
 import { profileApi } from '@/src/lib/api/profileApi';
 import { ApiError } from '@/src/lib/api/errors';
@@ -42,6 +42,8 @@ type ProfileContextValue = {
   refresh: (options?: { force?: boolean }) => Promise<void>;
   /** Saves on the server first; local state changes only after it confirms. */
   update: (update: ProfileUpdate) => Promise<ProfileResponse>;
+  /** Uploads a new photo; `avatarUrl` changes only after the server confirms. */
+  uploadAvatar: (photo: AvatarUpload) => Promise<ProfileResponse>;
   /** Adopts a response the server just returned (e.g. onboarding submit). */
   setConfirmed: (response: ProfileResponse) => void;
 };
@@ -142,6 +144,16 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     [userId, current, setConfirmed],
   );
 
+  const uploadAvatar = useCallback(
+    async (photo: AvatarUpload) => {
+      if (!userId || !current?.response) throw new ApiError('not_found', 'Your profile is not loaded yet.');
+      const response = await profileApi.uploadAvatar(photo);
+      setConfirmed(response);
+      return response;
+    },
+    [userId, current, setConfirmed],
+  );
+
   const value = useMemo<ProfileContextValue>(
     () => ({
       status: !userId ? 'signedOut' : (current?.status ?? 'loading'),
@@ -152,9 +164,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       refreshing: current?.refreshing ?? false,
       refresh,
       update,
+      uploadAvatar,
       setConfirmed,
     }),
-    [userId, current, refresh, update, setConfirmed],
+    [userId, current, refresh, update, uploadAvatar, setConfirmed],
   );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;

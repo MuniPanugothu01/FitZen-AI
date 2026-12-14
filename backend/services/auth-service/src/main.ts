@@ -1,8 +1,9 @@
 import {
   closeServer,
   connectMongo,
-  createLogger,
   createRedis,
+  createServiceLogger,
+  exitAfterFatal,
   registerShutdown,
 } from '@fitzen/backend-shared';
 import { QueueProducer } from '@fitzen/backend-shared/queue';
@@ -14,7 +15,8 @@ import { registerModels } from './models';
 import { importTokenKeys } from './tokens';
 
 const config = loadConfig();
-const logger = createLogger('auth-service', config.LOG_LEVEL);
+const logging = createServiceLogger('auth-service', config.LOG_LEVEL);
+const { logger } = logging;
 
 async function main() {
   const conn = await connectMongo({
@@ -48,7 +50,7 @@ async function main() {
     { name: 'queue-producer', run: () => producer.close() },
     { name: 'redis', run: async () => { await redis.quit(); await queueRedis.quit(); } },
     { name: 'mongo', run: () => conn.close() },
-  ]);
+  ], { flushLogs: logging.flushLogs });
 
   const app = createApp({
     config,
@@ -72,7 +74,4 @@ async function main() {
   });
 }
 
-main().catch((err: Error) => {
-  logger.fatal({ errName: err.name, errMessage: err.message }, 'auth-service failed to start');
-  process.exit(1);
-});
+main().catch((err: Error) => exitAfterFatal(logging, err, 'auth-service failed to start'));

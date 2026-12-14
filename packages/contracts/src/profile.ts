@@ -43,6 +43,8 @@ export const FitnessTargetsSchema = z.object({
   proteinG: z.number().int(),
   carbsG: z.number().int(),
   fatG: z.number().int(),
+  /** Daily drinking-water target in ml (method v2+). Absent on older targets. */
+  waterMl: z.number().int().optional(),
   bmrKcal: z.number().int(),
   tdeeKcal: z.number().int(),
   activityMultiplier: z.number(),
@@ -90,8 +92,30 @@ export const ProfileSchema = z.object({
   onboardingCompletedAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,
   version: z.number().int(),
+  /** Gateway path of the owner's photo, versioned so caches refresh on change; null when unset. */
+  avatarUrl: z.string().nullable().default(null),
 });
 export type Profile = z.infer<typeof ProfileSchema>;
+
+export const AVATAR_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
+/** Decoded size cap. The app sends a 512px JPEG, typically 30-80 KB. */
+export const AVATAR_MAX_BYTES = 256 * 1024;
+/** JSON body cap for the upload route: base64 of AVATAR_MAX_BYTES plus envelope. */
+export const AVATAR_BODY_LIMIT = '384kb';
+
+export const AvatarUploadSchema = z.strictObject({
+  mimeType: z.enum(AVATAR_MIME_TYPES),
+  data: z
+    .string()
+    .min(1)
+    .max(Math.ceil(AVATAR_MAX_BYTES / 3) * 4)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Must be base64.'),
+});
+export type AvatarUpload = z.infer<typeof AvatarUploadSchema>;
+
+export function avatarPath(version: number) {
+  return `/v1/profile/avatar?v=${version}`;
+}
 
 export const ProfileResponseSchema = z.object({
   profile: ProfileSchema,

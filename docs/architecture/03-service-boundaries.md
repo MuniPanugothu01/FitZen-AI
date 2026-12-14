@@ -75,6 +75,29 @@ process. The grouping decides code ownership and future extraction units.
 4. `nutrition` is the only writer of `nutrition_targets`.
 5. `admin-audit` subscribes to every security-relevant event.
 
+## 3a. As built (Phase 2)
+
+ADR-001 superseded the single-process grouping above: services are separate
+processes behind the gateway. Current owners:
+
+| Service | Port | Owns | Database |
+| --- | --- | --- | --- |
+| gateway | 8080 | routing, access-token check, rate limits (no business logic) | none |
+| auth-service (+ worker 4011) | 4001 | accounts, sessions, codes, email jobs | `fitzen_auth` |
+| profile-service | 4002 | profile, onboarding, targets, plan request outbox, AI context API | `fitzen_profiles` |
+| ai-orchestrator (API + worker 4013) | 4003 | plan runs (proposals), provider calls, budgets | `fitzen_ai` |
+
+Rules added in Phase 2:
+
+- The orchestrator reads user data only through profile-service's internal
+  AI context API with a per-user service token (ADR-013). It has no handle on
+  `fitzen_profiles`.
+- Profile-service remains the only owner of profile and onboarding data and
+  the only calculator of calorie/macro targets.
+- Plans live in `fitzen_ai.plan_runs` as proposals until `nutrition-service`
+  and `workout-service` exist; those services will own accepted plans (doc 05
+  §5). No placeholder services were created.
+
 ## 4. When to extract a module into its own service
 
 Extract only when at least one is true and measured:

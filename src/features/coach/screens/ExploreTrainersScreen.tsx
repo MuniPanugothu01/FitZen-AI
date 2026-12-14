@@ -295,6 +295,80 @@ export function ExploreTrainersScreen() {
             </View>
           </>
         ) : null}
+
+        <TransformationStories width={width} />
+      </ScrollView>
+    </View>
+  );
+}
+
+const TRANSFORMATION_STORIES = [
+  {
+    name: 'Cipun, 25yrs',
+    result: 'Lost 25kgs in 5 months',
+    quote: '“With FitZen, I didn’t just lose weight, I gained strength & confidence.”',
+    before: require('../../../../assets/images/stats/gallery/pullup.jpg'),
+    after: require('../../../../assets/images/stats/gallery/deadlift.jpg'),
+  },
+  {
+    name: 'Maya, 29yrs',
+    result: 'Built a stronger routine',
+    quote: '“Small steps and the right support helped me feel stronger every week.”',
+    before: require('../../../../assets/images/stats/gallery/run.jpg'),
+    after: require('../../../../assets/images/stats/gallery/squat.jpg'),
+  },
+];
+
+function TransformationStories({ width }: { width: number }) {
+  const { colors } = useTheme();
+  const cardWidth = Math.min(width - 88, 420);
+
+  return (
+    <View style={styles.storiesSection}>
+      <Text style={[styles.storiesTitle, { color: colors.text }]}>
+        Coaches Deliver Results. This{ '\n' }could be You.
+      </Text>
+      <Text style={[styles.storiesSubtitle, { color: colors.textMuted }]}>
+        Explore these incredible real-life stories to ignite{ '\n' }
+        your inspiration.
+      </Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.storiesRail}
+        snapToInterval={cardWidth + 16}
+        decelerationRate="fast"
+      >
+        {TRANSFORMATION_STORIES.map((story) => (
+          <View key={story.name} style={[styles.storyCard, { width: cardWidth }]}>
+            <View style={[styles.storyPhotos, { height: cardWidth * 1.04 }]}>
+              {[story.before, story.after].map((source, index) => (
+                <View key={index} style={styles.storyPhotoPane}>
+                  <Image source={source} contentFit="cover" style={styles.storyPhoto} />
+                  <View pointerEvents="none" style={styles.photoBottomFade}>
+                    <View style={[styles.fadeBand, { backgroundColor: 'rgba(0,0,0,0.04)' }]} />
+                    <View style={[styles.fadeBand, { backgroundColor: 'rgba(0,0,0,0.09)' }]} />
+                    <View style={[styles.fadeBand, { backgroundColor: 'rgba(0,0,0,0.17)' }]} />
+                    <View style={[styles.fadeBand, { backgroundColor: 'rgba(0,0,0,0.29)' }]} />
+                    <View style={[styles.fadeBand, { backgroundColor: 'rgba(0,0,0,0.44)' }]} />
+                  </View>
+                  <Text style={styles.photoLabel}>{index === 0 ? 'Before' : 'After'}</Text>
+                </View>
+              ))}
+            </View>
+            <View style={styles.storyCopy}>
+              <Text style={styles.storyResult}>
+                <Text style={styles.storyResultGreen}>{story.result.split(' ')[0]}</Text>
+                {' '}
+                <Text style={styles.storyResultWhite}>{story.result.split(' ')[1]}</Text>
+                {' '}
+                <Text style={styles.storyResultGreen}>{story.result.split(' ').slice(2).join(' ')}</Text>
+              </Text>
+              <Text style={styles.storyQuote}>{story.quote}</Text>
+              <Text style={styles.storyName}>– {story.name}</Text>
+            </View>
+          </View>
+        ))}
       </ScrollView>
     </View>
   );
@@ -456,6 +530,102 @@ const styles = StyleSheet.create({
     paddingHorizontal: H_PAD,
     gap: 16,
   },
+  storiesSection: {
+    marginTop: 54,
+    paddingBottom: 16,
+  },
+  storiesTitle: {
+    paddingHorizontal: 28,
+    fontSize: 24,
+    lineHeight: 31,
+    textAlign: 'center',
+    fontFamily: 'Inter_700Bold',
+  },
+  storiesSubtitle: {
+    marginTop: 12,
+    marginBottom: 24,
+    paddingHorizontal: 20,
+    fontSize: 15,
+    lineHeight: 21,
+    textAlign: 'center',
+    fontFamily: 'Inter_400Regular',
+  },
+  storiesRail: {
+    paddingHorizontal: 24,
+    gap: 16,
+  },
+  storyCard: {
+    overflow: 'hidden',
+    borderRadius: 28,
+    backgroundColor: '#101010',
+  },
+  storyPhotos: {
+    flexDirection: 'row',
+  },
+  storyPhotoPane: {
+    flex: 1,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  storyPhoto: {
+    width: '100%',
+    height: '100%',
+  },
+  photoBottomFade: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 100,
+    justifyContent: 'flex-end',
+  },
+  fadeBand: {
+    flex: 1,
+  },
+  photoLabel: {
+    position: 'absolute',
+    bottom: 18,
+    alignSelf: 'center',
+    color: '#FFFFFF',
+    fontSize: 17,
+    lineHeight: 22,
+    fontFamily: 'Inter_600SemiBold',
+    textShadowColor: 'rgba(0,0,0,0.65)',
+    textShadowRadius: 8,
+  },
+  storyCopy: {
+    minHeight: 236,
+    paddingHorizontal: 20,
+    paddingTop: 28,
+    paddingBottom: 26,
+    backgroundColor: '#101010',
+  },
+  storyResult: {
+    color: '#00C98B',
+    fontSize: 20,
+    lineHeight: 27,
+    fontFamily: 'Inter_700Bold',
+  },
+  storyResultWhite: {
+    color: '#FFFFFF',
+  },
+  storyResultGreen: {
+    color: '#00C98B',
+  },
+  storyQuote: {
+    marginTop: 20,
+    color: '#FFFFFF',
+    fontSize: 15,
+    lineHeight: 23,
+    fontFamily: 'Inter_400Regular',
+  },
+  storyName: {
+    marginTop: 22,
+    color: '#FFFFFF',
+    fontSize: 15,
+    lineHeight: 21,
+    fontFamily: 'Inter_400Regular',
+  },
   deck: {
     paddingHorizontal: DECK_PAD,
     alignItems: 'center',
@@ -509,3 +679,4 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_500Medium',
   },
 });
+

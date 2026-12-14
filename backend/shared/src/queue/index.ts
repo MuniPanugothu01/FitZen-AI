@@ -2,6 +2,7 @@ import { Queue, UnrecoverableError, Worker, type Job, type JobsOptions } from 'b
 import type { Redis } from 'ioredis';
 import type { z } from 'zod';
 import type { Logger } from '../logger';
+import { jobContext, runWithContext } from '../observability/context';
 
 export { UnrecoverableError };
 
@@ -97,6 +98,8 @@ export type WorkerOptions = {
   connection: Redis;
   logger: Logger;
   concurrency?: number;
+  /** Queue-wide cap: at most `max` jobs start per `duration` ms across all workers. */
+  limiter?: { max: number; duration: number };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handlers: JobHandler<any>[];
 };
@@ -117,23 +120,32 @@ export function createQueueWorker(options: WorkerOptions): Worker {
       if (!entry) throw new UnrecoverableError(`No handler for job ${job.name}`);
       const parsed = entry.definition.schema.safeParse(job.data);
       if (!parsed.success) throw new UnrecoverableError(`Invalid payload for job ${job.name}`);
-      return entry.handle(parsed.data, job);
+      // Logs written while the job runs carry its id and the originating request's correlation id.
+      const data = parsed.data as { correlationId?: unknown; userId?: unknown };
+      const ctx = jobContext(
+        String(job.id ?? job.name),
+        typeof data.correlationId === 'string' ? data.correlationId : null,
+        typeof data.userId === 'string' ? data.userId : undefined,
+      );
+      return runWithContext(ctx, () => entry.handle(parsed.data, job));
     },
     {
       connection: options.connection,
       concurrency: options.concurrency ?? 5,
+      ...(options.limiter ? { limiter: options.limiter } : {}),
       autorun: true,
     },
   );
 
   worker.on('completed', (job: Job) =>
-    logger.info({ queue: queueName, job: job.name, jobId: job.id, attempts: job.attemptsMade }, 'job completed'),
+    logger.info({ event: 'job.completed', queue: queueName, job: job.name, jobId: job.id, attempts: job.attemptsMade }, 'job completed'),
   );
   worker.on('failed', (job: Job | undefined, err: Error) => {
     const maxAttempts = job?.opts.attempts ?? 1;
     const final = !job || err instanceof UnrecoverableError || job.attemptsMade >= maxAttempts;
     logger[final ? 'error' : 'warn'](
       {
+        event: final ? 'job.failed' : 'job.retry',
         queue: queueName,
         job: job?.name,
         jobId: job?.id,

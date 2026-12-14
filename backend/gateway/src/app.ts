@@ -6,17 +6,19 @@ import {
   getContext,
   healthRouter,
   INTERNAL_AUTH_HEADER,
+  jsonBody,
   notFoundHandler,
   pingRedis,
   rateLimiter,
   requestContext,
+  SERVICE_AUTH_HEADER,
   requestLogger,
   type Logger,
 } from '@fitzen/backend-shared';
 import type { GatewayConfig } from './config';
 import { requireAccessToken, type AccessTokenVerifier } from './accessToken';
 import { forwardTo, type UpstreamTarget } from './proxy';
-import { ROUTE_TABLE, type Upstream } from './routeTable';
+import { LARGE_BODY_PATHS, ROUTE_TABLE, type Upstream } from './routeTable';
 
 export type GatewayDeps = {
   config: GatewayConfig;
@@ -29,7 +31,13 @@ export type GatewayDeps = {
 /** Removes identity headers a client might try to inject. */
 const stripSpoofableHeaders: RequestHandler = (req, _res, next) => {
   for (const name of Object.keys(req.headers)) {
-    if (name.startsWith('x-internal-') || name === INTERNAL_AUTH_HEADER || name === 'x-user-id' || name === 'x-session-id') {
+    if (
+      name.startsWith('x-internal-') ||
+      name === INTERNAL_AUTH_HEADER ||
+      name === SERVICE_AUTH_HEADER ||
+      name === 'x-user-id' ||
+      name === 'x-session-id'
+    ) {
       delete req.headers[name];
     }
   }
@@ -49,7 +57,7 @@ export function createGatewayApp(deps: GatewayDeps) {
   const { config, logger, redis } = deps;
   const app = express();
   app.set('trust proxy', config.TRUST_PROXY_HOPS > 0 ? config.TRUST_PROXY_HOPS : false);
-  applySecurity(app, { corsOrigins: config.CORS_ORIGINS, bodyLimit: '100kb' });
+  applySecurity(app, { corsOrigins: config.CORS_ORIGINS, bodyLimit: '100kb', largeBodyPaths: LARGE_BODY_PATHS });
   app.use(requestContext({ trustIncomingIds: false }));
   app.use(requestLogger(logger));
   app.use(stripSpoofableHeaders);
@@ -95,6 +103,9 @@ export function createGatewayApp(deps: GatewayDeps) {
   const targets: Record<Upstream, UpstreamTarget> = {
     auth: { name: 'auth-service', baseUrl: config.AUTH_SERVICE_URL, audience: 'auth-service' },
     profile: { name: 'profile-service', baseUrl: config.PROFILE_SERVICE_URL, audience: 'profile-service' },
+    ai: { name: 'ai-orchestrator', baseUrl: config.AI_ORCHESTRATOR_URL, audience: 'ai-orchestrator' },
+    social: { name: 'social-service', baseUrl: config.SOCIAL_SERVICE_URL, audience: 'social-service' },
+    nutrition: { name: 'nutrition-service', baseUrl: config.NUTRITION_SERVICE_URL, audience: 'nutrition-service' },
   };
   const devRoutesEnabled = config.ENABLE_DEV_ROUTES && config.NODE_ENV !== 'production';
 
@@ -104,10 +115,11 @@ export function createGatewayApp(deps: GatewayDeps) {
     const chain: RequestHandler[] = [];
     if (route.sensitive) chain.push(sensitiveLimiter);
     if (route.auth) chain.push(authenticate, userLimiter);
+    if (route.auth && route.bodyLimit) chain.push(jsonBody(route.bodyLimit));
     chain.push(
       forwardTo(targets[route.upstream], {
         internalSecret: config.INTERNAL_AUTH_SECRET,
-        timeoutMs: config.UPSTREAM_TIMEOUT_MS,
+        timeoutMs: Math.max(route.timeoutMs ?? 0, config.UPSTREAM_TIMEOUT_MS),
         logger,
       }),
     );

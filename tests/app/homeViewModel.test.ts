@@ -5,13 +5,9 @@ import { buildHomeView, homeBannerState } from '@/src/features/home/utils/homeVi
 import { ApiError } from '@/src/lib/api/errors';
 import { profileResponse } from './fixtures';
 
-const MORNING = new Date(2026, 11, 10, 8, 0, 0);
-
 describe('buildHomeView', () => {
-  it('uses only server values for targets and greeting', () => {
-    const view = buildHomeView(profileResponse(), MORNING);
-    assert.equal(view.greeting, 'Good morning, Muni');
-    assert.equal(view.goalLine, 'Lose weight · 80 kg → 72 kg');
+  it('uses only server values for targets', () => {
+    const view = buildHomeView(profileResponse());
     assert.equal(view.calorieTarget, 2131);
     assert.equal(view.bmrKcal, 1749);
     assert.equal(view.tdeeKcal, 2711);
@@ -23,29 +19,22 @@ describe('buildHomeView', () => {
   });
 
   it('never falls back to a default calorie goal', () => {
-    const view = buildHomeView(profileResponse({}, { calories: 1650 }), MORNING);
+    const view = buildHomeView(profileResponse({}, { calories: 1650 }));
     assert.equal(view.calorieTarget, 1650);
     assert.notEqual(view.calorieTarget, 2200);
-  });
-
-  it('formats weights in the user unit system', () => {
-    const view = buildHomeView(profileResponse({ unitSystem: 'imperial' }), MORNING);
-    assert.equal(view.goalLine, 'Lose weight · 176 lb → 159 lb');
   });
 
   it('explains safety limits applied to targets', () => {
     const view = buildHomeView(
       profileResponse({ isMinor: true }, { restrictions: ['minor_deficit_limited', 'calorie_floor_applied'], floorApplied: true }),
-      MORNING,
     );
     assert.equal(view.notes.length, 2);
     assert.match(view.notes[0], /Under 18/);
   });
 
   it('keeps each account separate: a different response gives a different view', () => {
-    const a = buildHomeView(profileResponse(), MORNING);
-    const b = buildHomeView(profileResponse({ userId: 'user-b', displayName: 'Asha' }, { calories: 1800 }), MORNING);
-    assert.equal(b.greeting, 'Good morning, Asha');
+    const a = buildHomeView(profileResponse());
+    const b = buildHomeView(profileResponse({ userId: 'user-b', displayName: 'Asha' }, { calories: 1800 }));
     assert.notEqual(a.calorieTarget, b.calorieTarget);
   });
 });

@@ -24,13 +24,16 @@ const secret = testSecret();
 const { logger } = captureLogger('gateway-test');
 const redis = createRedis(inject('redisUrl'), { role: 'command', logger, name: 'gateway-test' });
 
+/** PNG signature plus bytes that are invalid UTF-8, so a text round-trip would corrupt them. */
+const IMAGE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0xc3]);
+
 let seen: Seen[] = [];
 let mode: 'ok' | 'slow' | 'internal-auth-error' | 'html-500' = 'ok';
 const servers: Server[] = [];
 
 function stubUpstream(name: string) {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
   app.use(async (req, res) => {
     seen.push({ method: req.method, path: req.originalUrl, headers: req.headers, body: req.body });
     if (req.path === '/health/ready') return res.json({ status: 'ready' });
@@ -41,6 +44,10 @@ function stubUpstream(name: string) {
     }
     if (mode === 'html-500') return res.status(500).type('html').send('<h1>stack trace here</h1>');
     res.setHeader('x-upstream-secret', 'should-not-leak');
+    if (req.path.startsWith('/v1/ai/plan/images/')) {
+      res.setHeader('cache-control', 'private, max-age=31536000, immutable');
+      return res.status(200).type('image/png').send(IMAGE_BYTES);
+    }
     return res.status(200).json({ upstream: name });
   });
   return new Promise<string>((resolve) => {
@@ -73,7 +80,13 @@ async function accessToken(
 beforeAll(async () => {
   const authUrl = await stubUpstream('auth');
   const profileUrl = await stubUpstream('profile');
+  const aiUrl = await stubUpstream('ai');
+  const socialUrl = await stubUpstream('social');
+  const nutritionUrl = await stubUpstream('nutrition');
   const config = loadConfig({
+    AI_ORCHESTRATOR_URL: aiUrl,
+    SOCIAL_SERVICE_URL: socialUrl,
+    NUTRITION_SERVICE_URL: nutritionUrl,
     NODE_ENV: 'test',
     REDIS_URL: inject('redisUrl'),
     JWT_PUBLIC_KEY: keys.publicPem,
@@ -112,6 +125,46 @@ describe('routing', () => {
     const token = await accessToken();
     const res = await request(app).get(ROUTES.profile.me).set('authorization', `Bearer ${token}`);
     expect(res.body).toEqual({ upstream: 'profile' });
+  });
+
+  it('forwards social routes to the social service, only with a valid token', async () => {
+    const token = await accessToken();
+    const res = await request(app).get(ROUTES.social.posts).set('authorization', `Bearer ${token}`);
+    expect(res.body).toEqual({ upstream: 'social' });
+    const like = await request(app).put('/v1/social/posts/aaaaaaaaaaaaaaaaaaaaaaaa/like').set('authorization', `Bearer ${token}`);
+    expect(like.body).toEqual({ upstream: 'social' });
+    const anonymous = await request(app).get(ROUTES.social.posts);
+    expect(anonymous.status).toBe(401);
+    const post = { text: 'Leg day', photo: { mimeType: 'image/jpeg', data: 'A'.repeat(400_000) } };
+    const created = await request(app)
+      .post(ROUTES.social.posts)
+      .set('authorization', `Bearer ${token}`)
+      .set('idempotency-key', 'abcdefghijklmnop1234')
+      .send(post);
+    expect(created.status).toBe(200);
+    expect(seen.at(-1)?.headers['idempotency-key']).toBe('abcdefghijklmnop1234');
+  });
+
+  it('forwards nutrition routes to the nutrition service and food AI routes to the orchestrator', async () => {
+    const auth = { authorization: `Bearer ${await accessToken()}` };
+    expect((await request(app).get(`${ROUTES.nutrition.day}?date=2026-12-11`).set(auth)).body).toEqual({ upstream: 'nutrition' });
+    expect((await request(app).delete('/v1/nutrition/entries/aaaaaaaaaaaaaaaaaaaaaaaa').set(auth)).body).toEqual({ upstream: 'nutrition' });
+    expect((await request(app).get(`${ROUTES.nutrition.foodSearch}?q=oats`).set(auth)).body).toEqual({ upstream: 'nutrition' });
+    expect((await request(app).post(ROUTES.ai.foodEstimate).set(auth).send({ text: '2 idli' })).body).toEqual({ upstream: 'ai' });
+    expect((await request(app).get(ROUTES.nutrition.day)).status).toBe(401);
+    expect((await request(app).post(ROUTES.ai.foodSuggest).send({ slot: 'lunch' })).status).toBe(401);
+  });
+
+  it('relays meal images byte-for-byte with their cache headers, only with a valid token', async () => {
+    const path = '/v1/ai/plan/images/aaaaaaaaaaaaaaaaaaaaaaaa';
+    expect((await request(app).get(path)).status).toBe(401);
+    const res = await request(app).get(path).set('authorization', `Bearer ${await accessToken()}`).buffer(true);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect(res.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+    expect(Buffer.compare(res.body as Buffer, IMAGE_BYTES)).toBe(0);
+    expect(res.headers['x-upstream-secret']).toBeUndefined();
+    expect(seen.at(-1)?.headers.authorization).toBeUndefined();
   });
 
   it('returns 404 for unknown routes and methods without contacting services', async () => {
@@ -234,6 +287,15 @@ describe('request ids, limits and failures', () => {
     expect(seen[0].headers['x-request-id']).toBe(res.headers['x-request-id']);
   });
 
+  it('starts its own trace instead of trusting a client traceparent, and forwards it upstream', async () => {
+    const spoofed = `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`;
+    const res = await request(app).post(ROUTES.auth.login).set('traceparent', spoofed).send({});
+    expect(res.status).toBe(200);
+    const forwarded = String(seen[0].headers.traceparent);
+    expect(forwarded).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(forwarded).not.toContain('a'.repeat(32));
+  });
+
   it('rate-limits credential endpoints per IP', async () => {
     for (let i = 0; i < 5; i++) await request(app).post(ROUTES.auth.login).send({}).expect(200);
     const res = await request(app).post(ROUTES.auth.login).send({});
@@ -247,6 +309,27 @@ describe('request ids, limits and failures', () => {
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
     expect(seen).toHaveLength(0);
+  });
+
+  it('accepts a larger body only on the photo upload route, and only after authentication', async () => {
+    const photo = { mimeType: 'image/jpeg', data: 'A'.repeat(200_000) };
+    const anonymous = await request(app).put(ROUTES.profile.avatar).send(photo);
+    expect(anonymous.status).toBe(401);
+    expect(seen).toHaveLength(0);
+
+    const token = await accessToken();
+    const res = await request(app).put(ROUTES.profile.avatar).set('authorization', `Bearer ${token}`).send(photo);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(seen.at(-1)?.body).toEqual(photo);
+
+    const tooBig = await request(app)
+      .put(ROUTES.profile.avatar)
+      .set('authorization', `Bearer ${token}`)
+      .send({ ...photo, data: 'A'.repeat(500_000) });
+    expect(tooBig.status).toBe(413);
+
+    const elsewhere = await request(app).patch(ROUTES.profile.me).set('authorization', `Bearer ${token}`).send(photo);
+    expect(elsewhere.status).toBe(413);
   });
 
   it('rejects malformed JSON', async () => {

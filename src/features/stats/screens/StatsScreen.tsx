@@ -11,6 +11,7 @@ import { StatsInsightsSection } from '@/src/features/stats/components/StatsInsig
 import { StatsRangeTabs } from '@/src/features/stats/components/StatsRangeTabs';
 import { StatsDailyGoalCard } from '@/src/features/stats/components/StatsDailyGoalCard';
 import { StatsStreakCard } from '@/src/features/stats/components/StatsStreakCard';
+import { TransformationCards } from '@/src/features/stats/components/TransformationCards';
 import { WeightCard } from '@/src/features/stats/components/WeightCard';
 import type { RangeKey } from '@/src/features/stats/data/statsFeed';
 import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
@@ -80,6 +81,8 @@ export function StatsScreen() {
         <DayStreakCard />
         <View style={styles.gap} />
         <WeightCard />
+        <View style={styles.gap} />
+        <TransformationCards />
         <View style={styles.gap} />
         <StatsRangeTabs value={range} onChange={setRange} />
         <View style={styles.gap} />

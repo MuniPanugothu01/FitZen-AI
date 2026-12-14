@@ -13,7 +13,7 @@ import {
  * Bump METHOD_VERSION whenever any constant below changes; stored targets
  * record the version and assumptions they were computed with.
  */
-export const METHOD_VERSION = 1;
+export const METHOD_VERSION = 2;
 
 const GENDER_CONSTANT: Record<Gender, number> = { male: 5, female: -161, not_defined: -78 };
 
@@ -40,6 +40,19 @@ const PROTEIN_G_PER_KG: Record<FitnessGoal, number> = {
 };
 
 const CALORIE_FLOOR: Record<Gender, number> = { female: 1200, male: 1500, not_defined: 1350 };
+
+/** v2 water: 35 ml/kg plus an activity allowance, clamped and rounded to 50 ml. */
+const WATER_ML_PER_KG = 35;
+const WATER_ACTIVITY_EXTRA_ML: Record<ActivityLevel, number> = {
+  sedentary: 0,
+  light: 250,
+  moderate: 500,
+  active: 750,
+  very_active: 1000,
+};
+const WATER_MIN_ML = 1500;
+const WATER_MAX_ML = 4000;
+const PREGNANCY_WATER_EXTRA_ML = 300;
 const FAT_SHARE = 0.25;
 const MINOR_MAX_DEFICIT_SHARE = 0.1;
 
@@ -107,6 +120,17 @@ export function calculateTargets(input: TargetInputs, now: Date = new Date()): F
     `Protein ${PROTEIN_G_PER_KG[input.fitnessGoal]} g/kg of current weight; fat ${FAT_SHARE * 100}% of calories; carbohydrates fill the remainder.`,
   );
 
+  let water = input.weightKg * WATER_ML_PER_KG + WATER_ACTIVITY_EXTRA_ML[input.activityLevel];
+  if (conditions.includes('pregnancy')) water += PREGNANCY_WATER_EXTRA_ML;
+  const waterMl = Math.round(Math.min(WATER_MAX_ML, Math.max(WATER_MIN_ML, water)) / 50) * 50;
+  assumptions.push(
+    `Water ${WATER_ML_PER_KG} ml/kg plus ${WATER_ACTIVITY_EXTRA_ML[input.activityLevel]} ml for activity, kept between ${WATER_MIN_ML} and ${WATER_MAX_ML} ml.`,
+  );
+  if (conditions.includes('heart_condition')) {
+    restrictions.push('fluid_guidance_clinician');
+    assumptions.push('Heart conditions can require a fluid limit; follow your clinician’s advice over this water target.');
+  }
+
   return {
     method: TARGET_METHOD,
     methodVersion: METHOD_VERSION,
@@ -114,6 +138,7 @@ export function calculateTargets(input: TargetInputs, now: Date = new Date()): F
     proteinG,
     carbsG,
     fatG,
+    waterMl,
     bmrKcal: Math.round(bmr),
     tdeeKcal: Math.round(tdee),
     activityMultiplier: multiplier,

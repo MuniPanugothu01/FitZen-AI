@@ -1,6 +1,6 @@
 // Starts the whole local backend in one terminal: MongoDB/Redis (reused if
-// already running), then auth-service, auth worker, profile-service and the
-// gateway. Output is prefixed per process; Ctrl+C stops everything.
+// already running), then auth-service, auth worker, profile-service,
+// ai-orchestrator (API + worker), social-service, nutrition-service and the gateway. Output is prefixed per process; Ctrl+C stops everything.
 import { spawn, spawnSync } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -12,6 +12,10 @@ const SERVICES = [
   { name: 'auth', script: 'dev:auth', port: 4001 },
   { name: 'worker', script: 'dev:auth-worker', port: 4011 },
   { name: 'profile', script: 'dev:profile', port: 4002 },
+  { name: 'ai', script: 'dev:ai', port: 4003 },
+  { name: 'ai-worker', script: 'dev:ai-worker', port: 4013 },
+  { name: 'social', script: 'dev:social', port: 4004 },
+  { name: 'nutrition', script: 'dev:nutrition', port: 4005 },
   { name: 'gateway', script: 'dev:gateway', port: 8080 },
 ];
 
@@ -35,7 +39,7 @@ const children = [];
 
 function run(name, script) {
   const child = spawn('npm', ['run', script], { cwd: root, shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  const prefix = `[${name}]`.padEnd(10);
+  const prefix = `[${name}]`.padEnd(12);
   const pipe = (stream, out) => {
     let buffer = '';
     stream.on('data', (chunk) => {

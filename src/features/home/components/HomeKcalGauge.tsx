@@ -23,7 +23,8 @@ function arcPath(
 }
 
 type Props = {
-  kcalLeft: number;
+  /** null renders a placeholder dash while the target loads. */
+  kcalLeft: number | null;
   progress: number;
 };
 
@@ -70,7 +71,7 @@ export function HomeKcalGauge({ kcalLeft, progress }: Props) {
 
       <View style={styles.label} pointerEvents="none">
         <Text style={styles.caption}>Kcal left</Text>
-        <Text style={styles.value}>{kcalLeft}</Text>
+        <Text style={styles.value}>{kcalLeft ?? '—'}</Text>
       </View>
     </View>
   );

@@ -1,26 +1,31 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BadgeCheck,
   Flame,
-  Heart,
-  MessageCircle,
-  MoreHorizontal,
   Settings,
   SquareStack,
+  Target,
   Trophy,
   Zap,
   type LucideIcon,
 } from 'lucide-react-native';
+import { useAuth } from '@/src/features/auth/context/AuthContext';
+import { useProfile } from '@/src/features/profile/context/ProfileContext';
+import { FeedComposer } from '@/src/features/profile/components/FeedComposer';
+import { GoalsTab } from '@/src/features/profile/components/GoalsTab';
+import { PostCard } from '@/src/features/profile/components/PostCard';
+import { DEFAULT_AVATAR, useAvatarSource } from '@/src/features/profile/hooks/useAvatarSource';
+import { useSocialFeed } from '@/src/features/profile/hooks/useSocialFeed';
 import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
 import { useTheme } from '@/src/theme/ThemeContext';
 import type { ThemeColors } from '@/src/theme/tokens';
 import { safePush } from '@/src/utils/safeNavigation';
 
-type ProfileTab = 'feed' | 'challenge' | 'badge';
+type ProfileTab = 'feed' | 'goals' | 'challenge' | 'badge';
 
 const TABS: {
   id: ProfileTab;
@@ -28,9 +33,17 @@ const TABS: {
   Icon: LucideIcon;
 }[] = [
   { id: 'feed', label: 'Feed', Icon: SquareStack },
+  { id: 'goals', label: 'Goals', Icon: Target },
   { id: 'challenge', label: 'Challenge', Icon: Zap },
   { id: 'badge', label: 'Badge', Icon: Trophy },
 ];
+
+/** 950 -> "950", 10_200 -> "10.2k" */
+function compactCount(n: number) {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, '')}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+}
 
 /**
  * Profile screen — same layout; colors follow light/dark theme.
@@ -40,7 +53,15 @@ export function ProfileScreen() {
   const { colors } = useTheme();
   const [tab, setTab] = useState<ProfileTab>('feed');
   const styles = createStyles(colors);
-  const { refreshControl } = usePullToRefresh();
+  const { profile, targets, fromCache, refresh } = useProfile();
+  const avatarSource = useAvatarSource();
+  const { user } = useAuth();
+  const feed = useSocialFeed(true);
+  const displayName = profile?.displayName ?? user?.displayName ?? '';
+  const { refreshControl } = usePullToRefresh(() => Promise.all([refresh({ force: true }), feed.refresh()]));
+  const stats = feed.summary
+    ? `${compactCount(feed.summary.followers)} followers · ${compactCount(feed.summary.following)} following`
+    : '— followers · — following';
 
   return (
     <View style={[styles.root, { paddingTop: Math.max(insets.top, 10) }]}>
@@ -79,7 +100,8 @@ export function ProfileScreen() {
       >
         <View style={styles.avatarWrap}>
           <Image
-            source={require('../../../../assets/avatars/dummy-user.jpg')}
+            source={avatarSource}
+            placeholder={DEFAULT_AVATAR}
             style={styles.avatar}
             contentFit="cover"
           />
@@ -91,7 +113,7 @@ export function ProfileScreen() {
           onPress={() => safePush('/edit-profile')}
           style={styles.nameRow}
         >
-          <Text style={styles.name}>Your Name</Text>
+          <Text style={styles.name}>{displayName}</Text>
           <BadgeCheck
             size={22}
             color={colors.text}
@@ -99,9 +121,14 @@ export function ProfileScreen() {
             strokeWidth={2}
           />
         </Pressable>
-        <Text style={styles.stats}>10.2k followers · 142 following</Text>
+        <Text style={styles.stats}>{stats}</Text>
 
-        <View style={styles.tabsRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tabsScroller}
+          contentContainerStyle={styles.tabsRow}
+        >
           {TABS.map((item) => {
             const active = tab === item.id;
             const Icon = item.Icon;
@@ -126,58 +153,54 @@ export function ProfileScreen() {
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
 
         {tab === 'feed' ? (
-          <View style={styles.postCard}>
-            <View style={styles.postHeader}>
-              <Image
-                source={require('../../../../assets/avatars/dummy-user.jpg')}
-                style={styles.postAvatar}
-                contentFit="cover"
-              />
-              <View style={styles.postHeaderCopy}>
-                <Text style={styles.postName}>Your Name</Text>
-                <Text style={styles.postTime}>3h ago</Text>
-              </View>
-            </View>
-
-            <Text style={styles.caption}>Beautiful landscape 😍 🌱</Text>
-
-            <Image
-              source={require('../../../../assets/images/profile/feed-landscape.jpg')}
-              style={styles.postImage}
-              contentFit="cover"
+          <View>
+            <FeedComposer
+              avatar={<Image source={avatarSource} placeholder={DEFAULT_AVATAR} style={styles.postAvatar} contentFit="cover" />}
+              onSubmit={feed.createPost}
+              colors={colors}
             />
-
-            <View style={styles.postFooter}>
-              <View style={styles.reactionRow}>
-                <View style={styles.reactionChip}>
-                  <MessageCircle
-                    size={15}
-                    color={colors.text}
-                    strokeWidth={2.1}
-                  />
-                  <Text style={styles.reactionText}>12</Text>
-                </View>
-                <View style={styles.reactionChip}>
-                  <Heart size={15} color={colors.text} strokeWidth={2.1} />
-                  <Text style={styles.reactionText}>40</Text>
-                </View>
+            {feed.loading ? (
+              <ActivityIndicator color={colors.text} style={styles.feedSpinner} />
+            ) : feed.posts.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyText}>{feed.error ?? 'No posts yet. Share your first workout or meal.'}</Text>
+                {feed.error ? (
+                  <Pressable accessibilityRole="button" onPress={() => void feed.refresh()} style={styles.retryBtn}>
+                    <Text style={styles.retryText}>Try again</Text>
+                  </Pressable>
+                ) : null}
               </View>
+            ) : (
+              feed.posts.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  avatarSource={post.mine ? avatarSource : DEFAULT_AVATAR}
+                  placeholder={DEFAULT_AVATAR}
+                  photoToken={feed.photoToken}
+                  onLike={feed.setLike}
+                  onDelete={feed.deletePost}
+                  onCommentCount={feed.setCommentCount}
+                  colors={colors}
+                />
+              ))
+            )}
+            {feed.hasMore ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="More options"
-                style={styles.moreBtn}
+                onPress={() => void feed.loadMore()}
+                disabled={feed.loadingMore}
+                style={styles.retryBtn}
               >
-                <MoreHorizontal
-                  size={20}
-                  color={colors.text}
-                  strokeWidth={2.2}
-                />
+                {feed.loadingMore ? <ActivityIndicator color={colors.text} /> : <Text style={styles.retryText}>Load more</Text>}
               </Pressable>
-            </View>
+            ) : null}
           </View>
+        ) : tab === 'goals' ? (
+          <GoalsTab response={profile && targets ? { profile, targets } : null} fromCache={fromCache} colors={colors} />
         ) : (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>
@@ -277,13 +300,17 @@ function createStyles(colors: ThemeColors) {
       color: colors.textMuted,
       marginBottom: 20,
     },
+    tabsScroller: {
+      marginHorizontal: -16,
+      marginBottom: 18,
+      flexGrow: 0,
+    },
     tabsRow: {
       flexDirection: 'row',
       gap: 10,
-      marginBottom: 18,
+      paddingHorizontal: 16,
     },
     tabChip: {
-      flex: 1,
       minHeight: 44,
       borderRadius: 999,
       backgroundColor: colors.chip,
@@ -291,7 +318,7 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 6,
-      paddingHorizontal: 8,
+      paddingHorizontal: 18,
     },
     tabChipActive: {
       backgroundColor: colors.primary,
@@ -305,82 +332,30 @@ function createStyles(colors: ThemeColors) {
     tabLabelActive: {
       color: colors.primaryForeground,
     },
-    postCard: {
-      backgroundColor: colors.card,
-      borderRadius: 24,
-      padding: 14,
-    },
-    postHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-      marginBottom: 12,
-    },
     postAvatar: {
       width: 40,
       height: 40,
       borderRadius: 20,
     },
-    postHeaderCopy: {
-      flex: 1,
+    feedSpinner: {
+      paddingVertical: 28,
     },
-    postName: {
-      fontSize: 15,
-      lineHeight: 20,
-      fontFamily: 'Inter_700Bold',
-      color: colors.text,
-    },
-    postTime: {
-      marginTop: 1,
-      fontSize: 12,
-      lineHeight: 16,
-      fontFamily: 'Inter_400Regular',
-      color: colors.textMuted,
-    },
-    caption: {
-      fontSize: 15,
-      lineHeight: 21,
-      fontFamily: 'Inter_400Regular',
-      color: colors.text,
-      marginBottom: 12,
-    },
-    postImage: {
-      width: '100%',
-      height: 190,
-      borderRadius: 18,
-      backgroundColor: colors.chip,
-      marginBottom: 12,
-    },
-    postFooter: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    reactionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    reactionChip: {
-      minHeight: 34,
-      paddingHorizontal: 12,
+    retryBtn: {
+      alignSelf: 'center',
+      minHeight: 40,
+      minWidth: 120,
+      paddingHorizontal: 18,
+      marginTop: 12,
       borderRadius: 999,
       backgroundColor: colors.chip,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
-    reactionText: {
-      fontSize: 13,
-      lineHeight: 17,
-      fontFamily: 'Inter_600SemiBold',
-      color: colors.text,
-    },
-    moreBtn: {
-      width: 34,
-      height: 34,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    retryText: {
+      fontSize: 14,
+      lineHeight: 18,
+      fontFamily: 'Inter_600SemiBold',
+      color: colors.text,
     },
     emptyCard: {
       backgroundColor: colors.card,

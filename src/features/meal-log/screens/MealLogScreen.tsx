@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,28 +10,48 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { Image } from 'expo-image';
+import { Image, type ImageSource } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  Check,
   Heart,
   MoreHorizontal,
   Plus,
   Scale,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react-native';
-import { MealDetailSheet } from '@/src/features/meal-log/components/MealDetailSheet';
+import type { FoodItem } from '@fitzen/contracts';
+import { HOME_MEAL_SLOTS } from '@/src/features/home/data/homeFeed';
+import { usePlanStatus } from '@/src/features/home/hooks/usePlanStatus';
+import { AiMealComposer } from '@/src/features/meal-log/components/AiMealComposer';
+import { FoodThumb } from '@/src/features/meal-log/components/FoodThumb';
+import { useAccessToken } from '@/src/features/meal-log/hooks/useAccessToken';
+import { MealDetailSheet, type MealSheetItem } from '@/src/features/meal-log/components/MealDetailSheet';
+import { useDayLog } from '@/src/features/meal-log/data/dayLogStore';
+import { useFoodList, useFoodSearch, type FoodRow } from '@/src/features/meal-log/hooks/useMealLogData';
 import {
-  MEAL_LOG_FOODS,
-  MEAL_LOG_INTAKE,
-  mealTitleFromParam,
+  CATEGORY_KIND,
+  dateFromParam,
+  foodIdentity,
+  mealTitle,
+  planMealFood,
+  portionLabel,
+  remainingForSlot,
+  slotEntries,
+  slotFromParams,
+  slotTargets,
   type MealLogCategory,
-  type MealLogFoodItem,
   type MealLogTab,
-} from '@/src/features/meal-log/data/mealLogSeed';
+} from '@/src/features/meal-log/utils/mealLogViewModel';
+import { useProfile } from '@/src/features/profile/context/ProfileContext';
 import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
+import { aiApi } from '@/src/lib/api/aiApi';
+import { ApiError, describeApiError } from '@/src/lib/api/errors';
+import { nutritionApi } from '@/src/lib/api/nutritionApi';
 import { useTheme } from '@/src/theme/ThemeContext';
 import { safePush, withNavLock } from '@/src/utils/safeNavigation';
 
@@ -37,33 +59,285 @@ const GREEN = '#8FD14F';
 const GREEN_SOFT = '#E7F3D8';
 const HERO_TEXT = '#3A3A3A';
 
+function newKey() {
+  const uuid = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto?.randomUUID?.();
+  if (uuid) return uuid;
+  const part = () => Math.random().toString(36).slice(2, 12);
+  return `${Date.now().toString(36)}-${part()}-${part()}`;
+}
+
+type Suggestions = { foods: FoodItem[]; loading: boolean; error: string | null };
+type IdeaKind = 'meal' | 'recipe';
+
 /**
- * Meal log screen — matches Dinner reference: search, intake, filters, food list.
+ * Meal log screen — search (Open Food Facts + AI estimate), daily intake from
+ * the food log, Recently / Liked / History lists, today's AI plan meal and AI
+ * recipe suggestions. Entries are shown only after the server saves them.
  */
 export function MealLogScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { meal } = useLocalSearchParams<{ meal?: string }>();
-  const { refreshControl } = usePullToRefresh();
-  const title = useMemo(() => mealTitleFromParam(meal), [meal]);
+  const params = useLocalSearchParams<{ meal?: string; slot?: string; date?: string }>();
+  const slot = useMemo(() => slotFromParams(params.slot, params.meal), [params.slot, params.meal]);
+  const title = useMemo(() => mealTitle(slot, params.meal), [slot, params.meal]);
+  const date = useMemo(() => dateFromParam(params.date), [params.date]);
+  const fallbackImage = useMemo<ImageSource>(
+    () => HOME_MEAL_SLOTS.find((m) => m.id === slot)?.image ?? HOME_MEAL_SLOTS[0]!.image,
+    [slot],
+  );
+
+  const profileState = useProfile();
+  const { targets } = profileState;
+  const dayLog = useDayLog(date);
+  const planStatus = usePlanStatus({
+    enabled: profileState.status === 'ready' && !profileState.fromCache,
+    onboardingCompletedAt: profileState.profile?.onboardingCompletedAt ?? null,
+  });
 
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState<MealLogTab>('liked');
+  const [tab, setTab] = useState<MealLogTab>('recently');
   const [category, setCategory] = useState<MealLogCategory>('meals');
-  const [selectedFood, setSelectedFood] = useState<MealLogFoodItem | null>(
-    null,
+  const kind = CATEGORY_KIND[category];
+  const list = useFoodList(tab, kind);
+  const search = useFoodSearch(query);
+
+  const [selected, setSelected] = useState<MealSheetItem | null>(null);
+  const [composer, setComposer] = useState<{ visible: boolean; text?: string }>({ visible: false });
+  const [likes, setLikes] = useState<Record<string, { liked: boolean; key: string | null }>>({});
+  const [quick, setQuick] = useState<Record<string, 'saving' | 'done'>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [ideas, setIdeas] = useState<Partial<Record<IdeaKind, Suggestions>>>({});
+  const pendingKeys = useRef(new Map<string, string>());
+
+  const { refreshControl } = usePullToRefresh(async () => {
+    await Promise.all([dayLog.refresh(), list.refresh(), planStatus.refresh()]);
+  });
+
+  const accessToken = useAccessToken();
+  const imageFor = useCallback(
+    (food: FoodItem): ImageSource | null => {
+      if (food.imageUrl) return { uri: food.imageUrl };
+      if (food.source === 'plan') {
+        const path = planStatus.plan?.plan?.mealImages.find((img) => img.slot === slot)?.url;
+        if (path && planStatus.imageToken) return aiApi.planImageSource(path, planStatus.imageToken);
+      }
+      return accessToken ? nutritionApi.foodPhotoSource(food.name, accessToken) : null;
+    },
+    [planStatus.plan, planStatus.imageToken, slot, accessToken],
   );
 
-  const foods = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return MEAL_LOG_FOODS;
-    return MEAL_LOG_FOODS.filter((item) => item.name.toLowerCase().includes(q));
-  }, [query]);
+  const likeState = (food: FoodItem, liked: boolean, key: string | null) =>
+    likes[foodIdentity(food)] ?? { liked, key };
 
-  const calorieProgress = Math.min(
-    1,
-    MEAL_LOG_INTAKE.caloriesCurrent / MEAL_LOG_INTAKE.caloriesGoal,
+  const openFood = (food: FoodItem, liked = false, key: string | null = null) => {
+    const state = likeState(food, liked, key);
+    withNavLock(() => setSelected({ food, image: imageFor(food), fallback: fallbackImage, liked: state.liked }));
+  };
+
+  /** Same food and servings reuse their request key until the server confirms, so retries never duplicate. */
+  const track = useCallback(
+    async (food: FoodItem, servings: number) => {
+      const id = `${foodIdentity(food)}|${servings}`;
+      const key = pendingKeys.current.get(id) ?? newKey();
+      pendingKeys.current.set(id, key);
+      try {
+        await dayLog.add({ slot, servings, food }, key);
+        pendingKeys.current.delete(id);
+      } catch (err) {
+        throw new Error(describeApiError(err));
+      }
+      if (tab === 'recently') void list.refresh();
+    },
+    [dayLog, slot, tab, list],
   );
+
+  const quickAdd = async (rowId: string, food: FoodItem) => {
+    if (quick[rowId]) return;
+    setQuick((q) => ({ ...q, [rowId]: 'saving' }));
+    setNotice(null);
+    try {
+      await track(food, 1);
+      setQuick((q) => ({ ...q, [rowId]: 'done' }));
+    } catch (err) {
+      setQuick((q) => {
+        const next = { ...q };
+        delete next[rowId];
+        return next;
+      });
+      setNotice(err instanceof Error ? err.message : 'Could not save. Please try again.');
+    }
+  };
+
+  const toggleLike = async (item: MealSheetItem) => {
+    const id = foodIdentity(item.food);
+    const current = likes[id] ?? { liked: item.liked, key: null };
+    try {
+      if (current.liked) {
+        const key = current.key ?? (await nutritionApi.like(item.food)).key;
+        await nutritionApi.unlike(key);
+        setLikes((l) => ({ ...l, [id]: { liked: false, key } }));
+        setSelected((s) => (s && foodIdentity(s.food) === id ? { ...s, liked: false } : s));
+      } else {
+        const saved = await nutritionApi.like(item.food);
+        setLikes((l) => ({ ...l, [id]: { liked: true, key: saved.key } }));
+        setSelected((s) => (s && foodIdentity(s.food) === id ? { ...s, liked: true } : s));
+      }
+      if (tab === 'liked') void list.refresh();
+    } catch (err) {
+      Alert.alert('Could not update', describeApiError(err));
+    }
+  };
+
+  const removeEntry = (entryId: string, name: string) => {
+    Alert.alert(`Remove ${name}?`, `It will be removed from ${title}.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: () => {
+          dayLog.remove(entryId).catch((err: unknown) => setNotice(describeApiError(err)));
+        },
+      },
+    ]);
+  };
+
+  const remainingKcal = remainingForSlot(dayLog.day, slot, targets?.calories ?? null);
+  const planFood = useMemo(
+    () => planMealFood(planStatus.plan, slot, targets ?? null),
+    [planStatus.plan, slot, targets],
+  );
+  const planFoodName = planFood?.name ?? null;
+  /** AI ideas for this meal; "more" keeps what is shown and asks for different dishes. */
+  const loadIdeas = useCallback(
+    async (ideaKind: IdeaKind, more = false) => {
+      const shown = more ? (ideas[ideaKind]?.foods ?? []) : [];
+      if (ideas[ideaKind]?.loading) return;
+      setIdeas((all) => ({ ...all, [ideaKind]: { foods: shown, loading: true, error: null } }));
+      try {
+        const exclude = [...shown.map((f) => f.name), ...(planFoodName ? [planFoodName] : [])];
+        const budget = remainingKcal && remainingKcal >= 50 ? remainingKcal : undefined;
+        const res = await nutritionApi.suggest(slot, ideaKind, budget, exclude).catch(async (err: unknown) => {
+          // The AI provider has a per-minute token cap; wait it out once instead of failing.
+          if (!(err instanceof ApiError) || err.code !== 'RATE_LIMITED') throw err;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(err.retryAfterSec ?? 20, 30) * 1000));
+          return nutritionApi.suggest(slot, ideaKind, budget, exclude);
+        });
+        const known = new Set(shown.map((f) => f.name.toLowerCase()));
+        const fresh = res.recipes.filter((f) => !known.has(f.name.toLowerCase()));
+        setIdeas((all) => ({ ...all, [ideaKind]: { foods: [...shown, ...fresh], loading: false, error: null } }));
+      } catch (err) {
+        setIdeas((all) => ({ ...all, [ideaKind]: { foods: shown, loading: false, error: describeApiError(err) } }));
+      }
+    },
+    [slot, remainingKcal, ideas, planFoodName],
+  );
+
+  const openMenu = () => {
+    Alert.alert(title, undefined, [
+      {
+        text: 'New AI meal plan',
+        onPress: () => {
+          void planStatus.regenerate().then((message) =>
+            Alert.alert(
+              message ? 'Meal plan' : 'New plan on the way',
+              message ?? 'Your AI meal plan and its photos are being prepared. Home updates when it is ready.',
+            ),
+          );
+        },
+      },
+      { text: `More ${title.toLowerCase()} ideas`, onPress: () => { setCategory('meals'); void loadIdeas('meal', true); } },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const logged = slotEntries(dayLog.day, slot);
+  // The intake card covers this meal only: what is logged here vs. this meal's share of the daily targets.
+  const slotGoal = useMemo(() => slotTargets(targets ?? null, slot), [targets, slot]);
+  const eaten = logged.totals;
+  const calorieGoal = slotGoal?.kcal ?? null;
+  const calorieProgress = calorieGoal ? Math.min(1, eaten.kcal / calorieGoal) : 0;
+  const ratio = (current: number, goal: number | undefined) => (goal ? Math.min(1, current / goal) : 0);
+
+  const ideaKind: IdeaKind | null =
+    tab !== 'recently' ? null : category === 'meals' ? 'meal' : category === 'recipe' ? 'recipe' : null;
+  const currentIdeas = ideaKind ? ideas[ideaKind] : undefined;
+  const ideaRows: FoodRow[] = (currentIdeas?.foods ?? []).map((food, i) => ({
+    id: `ai:${ideaKind}:${i}:${food.name}`,
+    food,
+    liked: false,
+    likeKey: null,
+    meta: ideaKind === 'meal' ? 'AI idea' : 'AI recipe',
+  }));
+  const extraRows: FoodRow[] = [
+    ...(category === 'meals' && planFood ? [{ id: 'plan', food: planFood, liked: false, likeKey: null, meta: 'Your AI plan' }] : []),
+    ...ideaRows,
+  ];
+
+  useEffect(() => {
+    if (ideaKind && !ideas[ideaKind] && !search.active) void loadIdeas(ideaKind);
+  }, [ideaKind, ideas, search.active, loadIdeas]);
+  const rows: FoodRow[] = search.active
+    ? search.foods.map((food) => ({ id: `off:${foodIdentity(food)}`, food, liked: false, likeKey: null }))
+    : [...extraRows, ...list.rows];
+
+  const renderCard = (row: FoodRow) => {
+    const state = likeState(row.food, row.liked, row.likeKey);
+    const status = quick[row.id];
+    return (
+      <Pressable
+        key={row.id}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${row.food.name}`}
+        onPress={() => openFood(row.food, row.liked, row.likeKey)}
+        style={[styles.foodCard, { backgroundColor: colors.card }]}
+      >
+        <View style={[styles.foodImageWrap, { backgroundColor: colors.chip }]}>
+          <FoodThumb source={imageFor(row.food)} fallback={fallbackImage} style={styles.foodImage} />
+        </View>
+        <View style={styles.foodBody}>
+          <View style={styles.foodCopy}>
+            <Text style={[styles.foodName, { color: colors.text }]} numberOfLines={1}>
+              {row.food.name}
+            </Text>
+            <View style={styles.portionRow}>
+              {row.meta === 'Your AI plan' || row.meta === 'AI recipe' ? (
+                <Sparkles size={13} color={colors.textMuted} strokeWidth={2} />
+              ) : (
+                <Scale size={13} color={colors.textMuted} strokeWidth={2} />
+              )}
+              <Text style={[styles.portionText, { color: colors.textMuted }]} numberOfLines={1}>
+                {row.meta ? `${row.meta} · ` : ''}
+                {portionLabel(row.food)}
+              </Text>
+              {state.liked ? <Heart size={12} color={GREEN} fill={GREEN} strokeWidth={2} /> : null}
+            </View>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={status === 'done' ? `${row.food.name} tracked` : `Track ${row.food.name}`}
+            accessibilityState={{ busy: status === 'saving' }}
+            disabled={status != null}
+            onPress={() => void quickAdd(row.id, row.food)}
+            style={styles.addBtn}
+          >
+            {status === 'saving' ? (
+              <ActivityIndicator size="small" color="#5F8F3A" />
+            ) : status === 'done' ? (
+              <Check size={18} color="#5F8F3A" strokeWidth={2.8} />
+            ) : (
+              <Plus size={18} color="#5F8F3A" strokeWidth={2.6} />
+            )}
+          </Pressable>
+        </View>
+      </Pressable>
+    );
+  };
+
+  const emptyText = (() => {
+    if (tab === 'liked') return 'Tap the heart on any food to keep it here.';
+    if (tab === 'history') return 'Foods you log will appear here.';
+    return 'Search a food above, or tap EDD MEAL to describe it to the AI.';
+  })();
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -95,9 +369,14 @@ export function MealLogScreen() {
             accessibilityRole="button"
             accessibilityLabel="More options"
             hitSlop={10}
+            onPress={openMenu}
             style={styles.topIconBtn}
           >
-            <MoreHorizontal size={24} color={HERO_TEXT} strokeWidth={2.2} />
+            {planStatus.regenerating ? (
+              <ActivityIndicator color={HERO_TEXT} />
+            ) : (
+              <MoreHorizontal size={24} color={HERO_TEXT} strokeWidth={2.2} />
+            )}
           </Pressable>
         </View>
 
@@ -119,7 +398,13 @@ export function MealLogScreen() {
               placeholderTextColor={colors.textMuted}
               style={[styles.searchInput, { color: colors.text }]}
               returnKeyType="search"
+              maxLength={80}
             />
+            {query ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} onPress={() => setQuery('')}>
+                <X size={16} color={colors.textMuted} strokeWidth={2.4} />
+              </Pressable>
+            ) : null}
           </View>
 
           <Pressable
@@ -141,10 +426,10 @@ export function MealLogScreen() {
         <View style={[styles.intakeCard, { backgroundColor: colors.card }]}>
           <View style={styles.intakeHeader}>
             <Text style={[styles.intakeLabel, { color: colors.text }]}>
-              Daily intake
+              {title} intake
             </Text>
             <Text style={[styles.intakeValue, { color: colors.text }]}>
-              {MEAL_LOG_INTAKE.caloriesCurrent}/{MEAL_LOG_INTAKE.caloriesGoal}g
+              {eaten.kcal}/{calorieGoal ?? '—'} kcal
             </Text>
           </View>
 
@@ -160,27 +445,27 @@ export function MealLogScreen() {
           <View style={styles.macroRow}>
             <MacroStat
               label="Carbs"
-              current={MEAL_LOG_INTAKE.carbsCurrent}
-              goal={MEAL_LOG_INTAKE.carbsGoal}
-              progress={0.08}
+              current={eaten.carbsG}
+              goal={slotGoal?.carbsG ?? null}
+              progress={ratio(eaten.carbsG, slotGoal?.carbsG)}
               textColor={colors.text}
               mutedColor={colors.textMuted}
               trackColor={colors.track}
             />
             <MacroStat
               label="Protein"
-              current={MEAL_LOG_INTAKE.proteinCurrent}
-              goal={MEAL_LOG_INTAKE.proteinGoal}
-              progress={0.06}
+              current={eaten.proteinG}
+              goal={slotGoal?.proteinG ?? null}
+              progress={ratio(eaten.proteinG, slotGoal?.proteinG)}
               textColor={colors.text}
               mutedColor={colors.textMuted}
               trackColor={colors.track}
             />
             <MacroStat
               label="Fat"
-              current={MEAL_LOG_INTAKE.fatCurrent}
-              goal={MEAL_LOG_INTAKE.fatGoal}
-              progress={0.05}
+              current={eaten.fatG}
+              goal={slotGoal?.fatG ?? null}
+              progress={ratio(eaten.fatG, slotGoal?.fatG)}
               textColor={colors.text}
               mutedColor={colors.textMuted}
               trackColor={colors.track}
@@ -272,56 +557,143 @@ export function MealLogScreen() {
           keyboardShouldPersistTaps="handled"
           refreshControl={refreshControl}
         >
-          {foods.map((item) => (
+          {notice ? (
+            <Text accessibilityRole="alert" style={styles.noticeText}>
+              {notice}
+            </Text>
+          ) : null}
+
+          {search.active ? (
             <Pressable
-              key={item.id}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${item.name}`}
-              onPress={() => withNavLock(() => setSelectedFood(item))}
+              accessibilityLabel={`Estimate ${query.trim()} with AI`}
+              onPress={() => setComposer({ visible: true, text: query.trim() })}
               style={[styles.foodCard, { backgroundColor: colors.card }]}
             >
-              <View
-                style={[styles.foodImageWrap, { backgroundColor: colors.chip }]}
-              >
-                <Image
-                  source={item.image}
-                  style={styles.foodImage}
-                  contentFit="cover"
-                />
+              <View style={[styles.foodImageWrap, styles.aiIconWrap]}>
+                <Sparkles size={26} color="#5F8F3A" strokeWidth={2.2} />
               </View>
               <View style={styles.foodBody}>
                 <View style={styles.foodCopy}>
-                  <Text
-                    style={[styles.foodName, { color: colors.text }]}
-                    numberOfLines={1}
-                  >
-                    {item.name}
+                  <Text style={[styles.foodName, { color: colors.text }]} numberOfLines={1}>
+                    “{query.trim()}”
                   </Text>
-                  <View style={styles.portionRow}>
-                    <Scale size={13} color={colors.textMuted} strokeWidth={2} />
-                    <Text
-                      style={[styles.portionText, { color: colors.textMuted }]}
-                    >
-                      {item.portionLabel}
-                    </Text>
-                  </View>
+                  <Text style={[styles.portionText, styles.aiHint, { color: colors.textMuted }]} numberOfLines={1}>
+                    Ask AI to estimate this meal
+                  </Text>
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${item.name} details`}
-                  onPress={() => withNavLock(() => setSelectedFood(item))}
-                  style={styles.addBtn}
-                >
+                <View style={styles.addBtn}>
                   <Plus size={18} color="#5F8F3A" strokeWidth={2.6} />
-                </Pressable>
+                </View>
               </View>
             </Pressable>
-          ))}
+          ) : (
+            logged.entries.length > 0 && (
+              <>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  In your {title.toLowerCase()} · {logged.kcal} kcal
+                </Text>
+                {logged.entries.map((entry) => (
+                  <Pressable
+                    key={entry.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${entry.food.name}`}
+                    onPress={() => openFood(entry.food, entry.liked, entry.foodKey)}
+                    style={[styles.foodCard, { backgroundColor: colors.card }]}
+                  >
+                    <View style={[styles.foodImageWrap, { backgroundColor: colors.chip }]}>
+                      <FoodThumb source={imageFor(entry.food)} fallback={fallbackImage} style={styles.foodImage} />
+                    </View>
+                    <View style={styles.foodBody}>
+                      <View style={styles.foodCopy}>
+                        <Text style={[styles.foodName, { color: colors.text }]} numberOfLines={1}>
+                          {entry.food.name}
+                        </Text>
+                        <View style={styles.portionRow}>
+                          <Check size={13} color="#5F8F3A" strokeWidth={2.4} />
+                          <Text style={[styles.portionText, { color: colors.textMuted }]} numberOfLines={1}>
+                            {portionLabel(entry.food, entry.servings)}
+                          </Text>
+                        </View>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${entry.food.name}`}
+                        onPress={() => removeEntry(entry.id, entry.food.name)}
+                        style={[styles.addBtn, { backgroundColor: colors.chip }]}
+                      >
+                        <X size={16} color={colors.textMuted} strokeWidth={2.6} />
+                      </Pressable>
+                    </View>
+                  </Pressable>
+                ))}
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Add more</Text>
+              </>
+            )
+          )}
+
+          {rows.map(renderCard)}
+
+          {ideaKind && !search.active ? (
+            currentIdeas?.loading ? (
+              <View style={styles.stateRow}>
+                <ActivityIndicator color={GREEN} />
+                <Text style={[styles.stateText, { color: colors.textMuted }]}>
+                  AI is picking {ideaKind === 'meal' ? 'meals' : 'recipes'} for your {title.toLowerCase()}…
+                </Text>
+              </View>
+            ) : currentIdeas?.error ? (
+              <Pressable accessibilityRole="button" onPress={() => void loadIdeas(ideaKind, true)} style={styles.stateRow}>
+                <Text style={[styles.stateText, { color: colors.textMuted }]}>{currentIdeas.error} Tap to retry.</Text>
+              </Pressable>
+            ) : currentIdeas ? (
+              <Pressable accessibilityRole="button" onPress={() => void loadIdeas(ideaKind, true)} style={styles.stateRow}>
+                <Sparkles size={14} color="#5F8F3A" strokeWidth={2.2} />
+                <Text style={[styles.stateText, styles.linkText]}>
+                  More {title.toLowerCase()} {ideaKind === 'meal' ? 'ideas' : 'recipes'}
+                </Text>
+              </Pressable>
+            ) : null
+          ) : null}
+
+          {search.active && search.loading ? (
+            <View style={styles.stateRow}>
+              <ActivityIndicator color={GREEN} />
+            </View>
+          ) : null}
+          {search.active && !search.loading && search.error ? (
+            <Text style={[styles.stateText, { color: colors.textMuted }]}>{search.error}</Text>
+          ) : null}
+          {search.active && !search.loading && !search.error && search.q && search.foods.length === 0 ? (
+            <Text style={[styles.stateText, { color: colors.textMuted }]}>
+              No packaged foods found. Ask the AI above instead.
+            </Text>
+          ) : null}
+
+          {!search.active && list.loading && list.rows.length === 0 ? (
+            <View style={styles.stateRow}>
+              <ActivityIndicator color={GREEN} />
+            </View>
+          ) : null}
+          {!search.active && list.error ? (
+            <Pressable accessibilityRole="button" onPress={() => void list.refresh()} style={styles.stateRow}>
+              <Text style={[styles.stateText, { color: colors.textMuted }]}>{list.error} Tap to retry.</Text>
+            </Pressable>
+          ) : null}
+          {!search.active && !list.loading && !list.error && rows.length === 0 && !ideaKind ? (
+            <Text style={[styles.stateText, { color: colors.textMuted }]}>{emptyText}</Text>
+          ) : null}
+          {!search.active && tab === 'history' && list.nextCursor ? (
+            <Pressable accessibilityRole="button" onPress={() => void list.loadMore()} style={styles.stateRow}>
+              {list.loading ? <ActivityIndicator color={GREEN} /> : <Text style={[styles.stateText, styles.linkText]}>Load more</Text>}
+            </Pressable>
+          ) : null}
         </ScrollView>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Add meal"
+          accessibilityLabel="Add meal with AI"
+          onPress={() => setComposer({ visible: true })}
           style={[
             styles.eddMealBtn,
             { bottom: Math.max(insets.bottom, 10) + 8 },
@@ -333,10 +705,27 @@ export function MealLogScreen() {
       </View>
 
       <MealDetailSheet
-        item={selectedFood}
-        visible={selectedFood != null}
-        onClose={() => setSelectedFood(null)}
-        onTrack={() => setSelectedFood(null)}
+        item={selected}
+        visible={selected != null}
+        onClose={() => setSelected(null)}
+        onTrack={async (food, servings) => {
+          await track(food, servings);
+          setSelected(null);
+        }}
+        onToggleLike={(item) => void toggleLike(item)}
+      />
+
+      <AiMealComposer
+        visible={composer.visible}
+        slot={slot}
+        mealTitle={title}
+        initialText={composer.text}
+        onClose={() => setComposer({ visible: false })}
+        onOpen={(food) => {
+          setComposer({ visible: false });
+          openFood(food);
+        }}
+        onTrack={(food) => track(food, 1)}
       />
     </View>
   );
@@ -353,7 +742,7 @@ function MacroStat({
 }: {
   label: string;
   current: number;
-  goal: number;
+  goal: number | null;
   progress: number;
   textColor: string;
   mutedColor: string;
@@ -363,7 +752,7 @@ function MacroStat({
     <View style={styles.macroCol}>
       <Text style={[styles.macroLabel, { color: textColor }]}>{label}</Text>
       <Text style={[styles.macroValue, { color: mutedColor }]}>
-        {current}/{goal} g
+        {Math.round(current)}/{goal ?? '—'} g
       </Text>
       <View style={[styles.macroTrack, { backgroundColor: trackColor }]}>
         <View
@@ -592,6 +981,14 @@ const styles = StyleSheet.create({
     height: 58,
     borderRadius: 999,
   },
+  aiIconWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: GREEN_SOFT,
+  },
+  aiHint: {
+    marginTop: 5,
+  },
   foodBody: {
     flex: 1,
     minWidth: 0,
@@ -616,6 +1013,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   portionText: {
+    flexShrink: 1,
     fontSize: 13,
     lineHeight: 17,
     fontFamily: 'Inter_400Regular',
@@ -627,6 +1025,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: GREEN_SOFT,
+  },
+  sectionLabel: {
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.4,
+    fontFamily: 'Inter_700Bold',
+    textTransform: 'uppercase',
+  },
+  stateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+  },
+  stateText: {
+    textAlign: 'center',
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: 'Inter_500Medium',
+  },
+  linkText: {
+    color: '#5F8F3A',
+    fontFamily: 'Inter_700Bold',
+  },
+  noticeText: {
+    color: '#D64545',
+    textAlign: 'center',
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: 'Inter_500Medium',
   },
   eddMealBtn: {
     position: 'absolute',

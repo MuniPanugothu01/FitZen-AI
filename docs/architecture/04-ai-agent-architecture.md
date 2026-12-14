@@ -151,3 +151,50 @@ as suggestions that the user must pick.
   returns a friendly message and keeps all non-AI features working.
 - **Local development:** a `MockLlmProvider` returns recorded fixtures so the app
   and tests run without any paid calls.
+
+## 8. As built: plan generation (Phase 2)
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant GW as Gateway
+  participant PS as profile-service
+  participant Q as BullMQ ai-plan
+  participant W as ai-worker
+  participant P as LLM provider
+  App->>GW: PUT /v1/onboarding (submit)
+  GW->>PS: forward
+  PS->>PS: save profile + planRequest (same write)
+  PS-->>App: 201 profile + targets (no waiting for AI)
+  PS->>Q: relay publishes plan-<user>-v1-a0
+  W->>PS: GET internal ai-context (service token, one user)
+  W->>W: eligibility (minor, pregnancy) and deterministic numbers
+  W->>P: nutrition step (strict JSON schema)
+  W->>W: schema + safety rules
+  W->>P: workout step
+  W->>W: schema + safety rules, save plan run
+  App->>GW: GET /v1/ai/plan (polls while pending)
+```
+
+- **Agents:** `nutritionAgent` and `workoutAgent` implement `PlanAgent`
+  (`backend/services/ai-orchestrator/src/agents`). No tools, no data access;
+  input is prepared by code and holds no identifiers. Progress and coach agents
+  are future work behind the same interface.
+- **Numbers come from code:** daily calories from profile-service targets, meal
+  budgets from `meal-split-v1` (25/35/30/10 %), sessions per week from the chosen
+  frequency (beginners and cardiometabolic flags capped at 4), session length
+  from the profile. The model writes text only and may not state calorie figures.
+- **Eligibility before any call:** under 18 and pregnancy return `not_eligible`
+  with a fixed message; eating-disorder history skips the meal plan.
+- **Safety rules (`safety-v1`):** allergen and diet keywords, injury-loaded
+  exercises, gym equipment for home plans, high intensity for cautious users,
+  medical-claim language, calorie numbers in text, session count. A violation
+  rejects the output (retryable); model output never overrides a rule.
+- **Reliability:** idempotent job id, run document per job id, superseded when a
+  newer request exists, 3 attempts with jittered exponential backoff, final
+  failures kept in BullMQ's failed set (dead-letter) and recorded on the run.
+- **Limits:** worker concurrency, queue-wide jobs per minute, provider requests
+  per minute, daily global/user token budgets and a daily USD budget in Redis,
+  max completion tokens per step, 3 user regenerations per day, one active
+  request per user.
+- **Framework:** none (ADR-012).

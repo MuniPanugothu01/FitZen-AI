@@ -1,5 +1,4 @@
 import type { ProfileResponse } from '@fitzen/contracts';
-import { GOAL_LABELS, firstName, formatWeight, greetingFor } from '@/src/features/profile/utils/profileFormat';
 import { ApiError, describeApiError } from '@/src/lib/api/errors';
 
 export type HomeBannerState =
@@ -37,8 +36,6 @@ export function homeBannerState(s: ProfileLoadState): HomeBannerState {
 export type HomeMacro = { id: 'carbs' | 'protein' | 'fat'; label: string; goalG: number };
 
 export type HomeView = {
-  greeting: string;
-  goalLine: string;
   calorieTarget: number;
   bmrKcal: number;
   tdeeKcal: number;
@@ -52,9 +49,8 @@ export type HomeView = {
  * response. No value here is invented: intake, steps and water are not
  * tracked yet and are therefore absent rather than zero-filled.
  */
-export function buildHomeView(response: ProfileResponse, now: Date = new Date()): HomeView {
-  const { profile, targets } = response;
-  const units = profile.unitSystem;
+export function buildHomeView(response: ProfileResponse): HomeView {
+  const { targets } = response;
   const notes: string[] = [];
   if (targets.restrictions.includes('minor_deficit_limited')) {
     notes.push('Under 18: your calorie target keeps a gentle deficit.');
@@ -65,8 +61,6 @@ export function buildHomeView(response: ProfileResponse, now: Date = new Date())
   }
 
   return {
-    greeting: `${greetingFor(now)}, ${firstName(profile.displayName)}`,
-    goalLine: `${GOAL_LABELS[profile.fitnessGoal]} · ${formatWeight(profile.weightKg, units)} → ${formatWeight(profile.targetWeightKg, units)}`,
     calorieTarget: targets.calories,
     bmrKcal: targets.bmrKcal,
     tdeeKcal: targets.tdeeKcal,

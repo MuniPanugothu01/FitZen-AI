@@ -20,10 +20,13 @@ const RING_STROKE = 6;
 
 /**
  * Daily Steps + Drink Water cards — matches reference side-by-side layout.
+ * Intake is not tracked yet, so both read 0; the water goal comes from the
+ * server's daily targets.
  */
-export function HomeActivityCards() {
+export function HomeActivityCards({ waterMl }: { waterMl?: number | null }) {
   const { colors, isDark } = useTheme();
   const styles = createStyles(colors, isDark);
+  const water = waterGoal(waterMl);
 
   return (
     <View style={styles.row}>
@@ -54,10 +57,10 @@ export function HomeActivityCards() {
 
         <View style={styles.bottomRow}>
           <View style={styles.statBlock}>
-            <Text style={styles.statValue}>1k/1.5k</Text>
+            <Text style={styles.statValue}>0</Text>
             <Text style={styles.statLabel}>Steps</Text>
           </View>
-          <StepsProgressRing progress={0.66} />
+          <StepsProgressRing progress={0} />
         </View>
       </View>
 
@@ -82,14 +85,21 @@ export function HomeActivityCards() {
 
         <View style={styles.bottomRow}>
           <View style={styles.statBlock}>
-            <Text style={styles.statValue}>8/12</Text>
-            <Text style={styles.statLabel}>Glass</Text>
+            <Text style={styles.statValue}>{water ? `0/${water.glasses}` : '0'}</Text>
+            <Text style={styles.statLabel}>{water ? `Glasses · ${water.litres} L` : 'Glass'}</Text>
           </View>
           <WaterSparkline />
         </View>
       </View>
     </View>
   );
+}
+
+const GLASS_ML = 250;
+
+export function waterGoal(waterMl?: number | null) {
+  if (!waterMl || waterMl <= 0) return null;
+  return { glasses: Math.ceil(waterMl / GLASS_ML), litres: (waterMl / 1000).toFixed(1) };
 }
 
 function StepsProgressRing({ progress }: { progress: number }) {

@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Droplet, Drumstick, Flame, Target, Wheat } from 'lucide-react-native';
-import { MEAL_LOG_INTAKE } from '@/src/features/meal-log/data/mealLogSeed';
 import type { MealSection } from '@/src/features/nutrition/data/mealsTimelineSeed';
+import { useProfile } from '@/src/features/profile/context/ProfileContext';
 import { useTheme } from '@/src/theme/ThemeContext';
 
 const CARB_COLOR = '#34C759';
@@ -22,6 +22,7 @@ function formatNumber(value: number) {
  */
 export function DailyIntakeSummary({ sections, dateLabel }: Props) {
   const { colors, isDark } = useTheme();
+  const { targets } = useProfile();
 
   const meals = sections.flatMap((s) => s.meals);
   const totals = meals.reduce(
@@ -34,9 +35,9 @@ export function DailyIntakeSummary({ sections, dateLabel }: Props) {
     { kcal: 0, carbs: 0, protein: 0, fat: 0 },
   );
 
-  const goal = MEAL_LOG_INTAKE.caloriesGoal;
-  const progress = Math.min(1, totals.kcal / goal);
-  const percent = Math.round((totals.kcal / goal) * 100);
+  const goal = targets?.calories ?? 0;
+  const progress = goal ? Math.min(1, totals.kcal / goal) : 0;
+  const percent = goal ? Math.round((totals.kcal / goal) * 100) : 0;
   const remaining = goal - totals.kcal;
   const over = remaining < 0;
   const isToday = dateLabel === 'Today';
@@ -94,7 +95,7 @@ export function DailyIntakeSummary({ sections, dateLabel }: Props) {
         <View style={styles.goalRow}>
           <Target size={12} color={colors.textMuted} strokeWidth={2.2} />
           <Text style={[styles.metaText, { color: colors.textMuted }]}>
-            Goal {formatNumber(goal)} kcal
+            Goal {goal ? formatNumber(goal) : '—'} kcal
           </Text>
         </View>
       </View>
@@ -107,21 +108,21 @@ export function DailyIntakeSummary({ sections, dateLabel }: Props) {
           color={CARB_COLOR}
           label="Carbs"
           value={totals.carbs}
-          goal={MEAL_LOG_INTAKE.carbsGoal}
+          goal={targets?.carbsG ?? 0}
         />
         <MacroStat
           Icon={Drumstick}
           color={PROTEIN_COLOR}
           label="Protein"
           value={totals.protein}
-          goal={MEAL_LOG_INTAKE.proteinGoal}
+          goal={targets?.proteinG ?? 0}
         />
         <MacroStat
           Icon={Droplet}
           color={FAT_COLOR}
           label="Fat"
           value={totals.fat}
-          goal={MEAL_LOG_INTAKE.fatGoal}
+          goal={targets?.fatG ?? 0}
         />
       </View>
 
@@ -147,7 +148,7 @@ function MacroStat({
   goal: number;
 }) {
   const { colors } = useTheme();
-  const progress = Math.min(1, value / goal);
+  const progress = goal ? Math.min(1, value / goal) : 0;
 
   return (
     <View style={styles.macro}>
@@ -161,7 +162,7 @@ function MacroStat({
         {value}
         <Text style={[styles.macroGoal, { color: colors.textMuted }]}>
           {' '}
-          / {goal}g
+          / {goal || '—'}g
         </Text>
       </Text>
       <View style={[styles.macroTrack, { backgroundColor: colors.track }]}>

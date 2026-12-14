@@ -1,4 +1,6 @@
+import type { ImageSource } from 'expo-image';
 import {
+  type AvatarUpload,
   IDEMPOTENCY_KEY_HEADER,
   OnboardingDraftResponseSchema,
   OnboardingStatusResponseSchema,
@@ -9,6 +11,7 @@ import {
   type ProfileUpdate,
 } from '@fitzen/contracts';
 import { apiRequest } from './client';
+import { getApiBaseUrl } from './config';
 
 export const profileApi = {
   onboardingStatus: async () =>
@@ -42,4 +45,18 @@ export const profileApi = {
         headers: { 'if-match': String(expectedVersion) },
       }),
     ),
+
+  /** Replaces the profile photo; the response carries the new `avatarUrl`. */
+  uploadAvatar: async (photo: AvatarUpload) =>
+    ProfileResponseSchema.parse(await apiRequest(ROUTES.profile.avatar, { method: 'PUT', body: photo, auth: true })),
+
+  /**
+   * Image source for the owner's photo. The cache key includes the user id,
+   * since avatar URLs (`?v=1`, `?v=2`…) repeat across accounts on one device.
+   */
+  avatarSource: (path: string, userId: string, accessToken: string): ImageSource => ({
+    uri: `${getApiBaseUrl()}${path}`,
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cacheKey: `avatar:${userId}:${path}`,
+  }),
 };

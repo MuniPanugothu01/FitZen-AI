@@ -17,13 +17,22 @@ x-backend-env: &backend-env
     NODE_ENV: development
     AUTH_MONGO_URI: mongodb://mongo:27017
     PROFILE_MONGO_URI: mongodb://mongo:27017
+    AI_MONGO_URI: mongodb://mongo:27017
+    SOCIAL_MONGO_URI: mongodb://mongo:27017
+    NUTRITION_MONGO_URI: mongodb://mongo:27017
     REDIS_URL: redis://redis:6379
     REDIS_REQUIRE_TLS: "false"
     AUTH_HOST: 0.0.0.0
     PROFILE_HOST: 0.0.0.0
+    AI_HOST: 0.0.0.0
+    SOCIAL_HOST: 0.0.0.0
+    NUTRITION_HOST: 0.0.0.0
     GATEWAY_HOST: 0.0.0.0
     AUTH_SERVICE_URL: http://auth:4001
     PROFILE_SERVICE_URL: http://profile:4002
+    AI_ORCHESTRATOR_URL: http://ai:4003
+    SOCIAL_SERVICE_URL: http://social:4004
+    NUTRITION_SERVICE_URL: http://nutrition:4005
 
 services:
   mongo:
@@ -87,6 +96,52 @@ services:
     <<: *backend-env
     depends_on:
       mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  ai:
+    build:
+      context: .
+      dockerfile: backend/services/ai-orchestrator/Dockerfile
+    image: fitzen/ai-orchestrator:dev
+    restart: unless-stopped
+    <<: *backend-env
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  ai-worker:
+    image: fitzen/ai-orchestrator:dev
+    restart: unless-stopped
+    command: ["node", "--enable-source-maps", "dist/worker.js"]
+    <<: *backend-env
+    environment:
+      <<: *backend-overrides
+      AI_HOST: 127.0.0.1
+      HEALTHCHECK_PORT: "4013"
+    depends_on:
+      ai: { condition: service_started }
+      profile: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  social:
+    build:
+      context: .
+      dockerfile: backend/services/social-service/Dockerfile
+    image: fitzen/social-service:dev
+    restart: unless-stopped
+    <<: *backend-env
+    depends_on:
+      mongo: { condition: service_healthy }
+
+  nutrition:
+    build:
+      context: .
+      dockerfile: backend/services/nutrition-service/Dockerfile
+    image: fitzen/nutrition-service:dev
+    restart: unless-stopped
+    <<: *backend-env
+    depends_on:
+      mongo: { condition: service_healthy }
 
   gateway:
     build:
@@ -101,6 +156,9 @@ services:
       redis: { condition: service_healthy }
       auth: { condition: service_healthy }
       profile: { condition: service_healthy }
+      ai: { condition: service_started }
+      social: { condition: service_started }
+      nutrition: { condition: service_started }
 
 volumes:
   mongo-data:

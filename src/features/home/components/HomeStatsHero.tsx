@@ -9,7 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { ChevronDown } from 'lucide-react-native';
 import { colors } from '@/src/constants/colors';
-import { HOME_STATS } from '@/src/features/home/data/homeFeed';
+import type { HomeView } from '@/src/features/home/utils/homeViewModel';
 import { HomeKcalGauge } from '@/src/features/home/components/HomeKcalGauge';
 import { HomeMacroPills } from '@/src/features/home/components/HomeMacroPills';
 import { HomeTopHeader } from '@/src/features/home/components/HomeTopHeader';
@@ -21,13 +21,21 @@ const CURVE_DEPTH = 48;
 
 type Props = {
   topInset: number;
+  /** null while the profile is loading or unavailable. */
+  view: HomeView | null;
+  /** Logged intake for the selected day; null until loaded. */
+  eaten?: { kcal: number; carbsG: number; proteinG: number; fatG: number } | null;
   onSeeStats?: () => void;
 };
 
 /**
  * Lime hero block: header, eaten/burned + gauge, macros, SEE STATS.
+ * Eaten comes from the food log; activity tracking does not exist yet, so
+ * burned is 0.
  */
-export function HomeStatsHero({ topInset, onSeeStats }: Props) {
+export function HomeStatsHero({ topInset, view, eaten, onSeeStats }: Props) {
+  const eatenKcal = eaten?.kcal ?? 0;
+  const target = view?.calorieTarget ?? null;
   const { width } = useWindowDimensions();
   const { colors: themeColors } = useTheme();
   const { unreadCount } = useNotifications();
@@ -59,22 +67,25 @@ export function HomeStatsHero({ topInset, onSeeStats }: Props) {
         <View style={styles.statsRow}>
           <View style={styles.sideStat}>
             <Text style={styles.sideLabel}>Eaten</Text>
-            <Text style={styles.sideValue}>{HOME_STATS.eaten}</Text>
+            <Text style={styles.sideValue}>{view ? eatenKcal : '—'}</Text>
           </View>
 
           <HomeKcalGauge
-            kcalLeft={HOME_STATS.kcalLeft}
-            progress={HOME_STATS.progress}
+            kcalLeft={target != null ? Math.max(0, target - eatenKcal) : null}
+            progress={target ? Math.min(1, eatenKcal / target) : 0}
           />
 
           <View style={styles.sideStat}>
             <Text style={styles.sideLabel}>Burned</Text>
-            <Text style={styles.sideValue}>{HOME_STATS.burned}</Text>
+            <Text style={styles.sideValue}>{view ? 0 : '—'}</Text>
           </View>
         </View>
 
         <View style={styles.macros}>
-          <HomeMacroPills />
+          <HomeMacroPills
+            macros={view?.macros ?? null}
+            eaten={eaten ? { carbs: eaten.carbsG, protein: eaten.proteinG, fat: eaten.fatG } : undefined}
+          />
         </View>
 
         <View style={{ height: 40 }} />

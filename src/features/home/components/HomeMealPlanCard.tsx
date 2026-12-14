@@ -1,23 +1,29 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
-import { Check, Plus } from 'lucide-react-native';
-import type { HomeMealPlanItem } from '@/src/features/home/data/homeFeed';
+import { Image, type ImageSource } from 'expo-image';
+import { Plus } from 'lucide-react-native';
+import type { HomeMealSlot } from '@/src/features/home/data/homeFeed';
 import { useTheme } from '@/src/theme/ThemeContext';
 
 type Props = {
-  meal: HomeMealPlanItem;
-  onToggle?: (id: string) => void;
-  onPress?: (meal: HomeMealPlanItem) => void;
+  meal: HomeMealSlot;
+  /** Plan meal and budget, or the recommended budget before a plan exists. */
+  subtitle: string;
+  /** AI photo of the planned meal; the slot's default photo is used without one. */
+  photo?: ImageSource | null;
+  onPress?: (meal: HomeMealSlot) => void;
 };
 
 const ICON_SIZE = 64;
 
 /**
- * Reference meal row — circular food thumb, title + range, plus / check action.
+ * Reference meal row — circular food thumb, title + plan line, plus action to log.
  */
-export function HomeMealPlanCard({ meal, onToggle, onPress }: Props) {
-  const completed = meal.completed;
+export function HomeMealPlanCard({ meal, subtitle, photo: requested, onPress }: Props) {
   const { colors, isDark } = useTheme();
+  const [failed, setFailed] = useState<ImageSource | null>(null);
+  const photo = requested && requested !== failed ? requested : null;
+  const cutout = isDark && !photo;
 
   return (
     <View
@@ -46,46 +52,40 @@ export function HomeMealPlanCard({ meal, onToggle, onPress }: Props) {
           ]}
         >
           <Image
-            source={isDark ? meal.imageDark : meal.image}
-            contentFit={isDark ? 'contain' : 'cover'}
+            source={photo ?? (isDark ? meal.imageDark : meal.image)}
+            placeholder={photo ? (isDark ? meal.imageDark : meal.image) : undefined}
+            contentFit={cutout ? 'contain' : 'cover'}
+            transition={photo ? 200 : undefined}
             style={[
               styles.iconImage,
-              isDark && styles.iconImageDark,
+              cutout && styles.iconImageDark,
             ]}
-            recyclingKey={`${meal.id}-${isDark ? 'dark' : 'light'}`}
+            recyclingKey={`${meal.id}-${photo ? 'photo' : isDark ? 'dark' : 'light'}`}
+            onError={() => {
+              if (photo) setFailed(photo);
+            }}
           />
         </View>
 
         <View style={styles.copy}>
           <Text style={[styles.title, { color: colors.text }]}>{meal.title}</Text>
-          <Text style={[styles.sub, { color: colors.textMuted }]}>
-            Recommended: {meal.recommendedMin} — {meal.recommendedMax} kcal
+          <Text style={[styles.sub, { color: colors.textMuted }]} numberOfLines={2}>
+            {subtitle}
           </Text>
         </View>
       </Pressable>
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={
-          completed ? `Mark ${meal.title} incomplete` : `Add ${meal.title}`
-        }
-        accessibilityState={{ checked: completed }}
-        onPress={() => onToggle?.(meal.id)}
+        accessibilityLabel={`Add ${meal.title}`}
+        onPress={() => onPress?.(meal)}
         style={({ pressed }) => [
           styles.actionBtn,
           { backgroundColor: colors.primary },
           pressed && { opacity: 0.85 },
         ]}
       >
-        {completed ? (
-          <Check
-            size={22}
-            color={colors.primaryForeground}
-            strokeWidth={2.8}
-          />
-        ) : (
-          <Plus size={22} color={colors.primaryForeground} strokeWidth={2.4} />
-        )}
+        <Plus size={22} color={colors.primaryForeground} strokeWidth={2.4} />
       </Pressable>
     </View>
   );

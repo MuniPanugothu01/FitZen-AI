@@ -16,6 +16,18 @@ export type ProgressGalleryItem = {
   image: number;
 };
 
+export type TransformationJourney = {
+  id: string;
+  title: string;
+  caption: string;
+  dateLabel: string;
+  before: number;
+  after: number;
+  /** Weight change in kg (negative = loss). */
+  deltaKg: number;
+  kind: 'loss' | 'gain' | 'milestone';
+};
+
 export const STREAK_DAYS: StreakDay[] = [
   { key: 'Su', completed: false, active: false },
   { key: 'Mo', completed: true, active: true },
@@ -37,6 +49,50 @@ export const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
   { key: '1y', label: '1 Year' },
   { key: 'all', label: 'All Time' },
   { key: 'gallery', label: 'Gallery' },
+];
+
+/** Before/after weigh-in stories — horizontal cards on Progress. */
+export const TRANSFORMATION_JOURNEYS: TransformationJourney[] = [
+  {
+    id: 't1',
+    title: 'Starting point → goal weight',
+    caption: 'Full journey from first weigh-in to today.',
+    dateLabel: 'Jan 2026 – Apr 2026',
+    before: require('../../../../assets/images/stats/transform/loss-before.jpg'),
+    after: require('../../../../assets/images/stats/transform/loss-after.jpg'),
+    deltaKg: -18,
+    kind: 'loss',
+  },
+  {
+    id: 't2',
+    title: 'Month 3 check-in',
+    caption: 'Halfway there — scale finally moving the right way.',
+    dateLabel: 'Mar 2026',
+    before: require('../../../../assets/images/stats/transform/loss-before.jpg'),
+    after: require('../../../../assets/images/stats/transform/loss-month3.jpg'),
+    deltaKg: -8,
+    kind: 'milestone',
+  },
+  {
+    id: 't3',
+    title: 'Lean bulk phase',
+    caption: 'Intentional gain for strength & muscle.',
+    dateLabel: 'Jun – Sep 2026',
+    before: require('../../../../assets/images/stats/transform/gain-before.jpg'),
+    after: require('../../../../assets/images/stats/transform/gain-after.jpg'),
+    deltaKg: 12,
+    kind: 'gain',
+  },
+  {
+    id: 't4',
+    title: 'Final stretch',
+    caption: 'Last 10 kg between month 3 and goal.',
+    dateLabel: 'Mar – Apr 2026',
+    before: require('../../../../assets/images/stats/transform/loss-month3.jpg'),
+    after: require('../../../../assets/images/stats/transform/loss-after.jpg'),
+    deltaKg: -10,
+    kind: 'loss',
+  },
 ];
 
 /** Pinterest-style progress photos — heightRatio matches real asset aspect (h/w). */
@@ -88,6 +144,36 @@ export const PROGRESS_GALLERY: ProgressGalleryItem[] = [
     title: 'Cardio burn',
     heightRatio: 1.333,
     image: require('../../../../assets/images/workout/day6-cardio-lt.jpg'),
+  },
+  {
+    id: 'g9',
+    title: 'Weigh-in · before',
+    heightRatio: 1.333,
+    image: require('../../../../assets/images/stats/transform/loss-before.jpg'),
+  },
+  {
+    id: 'g10',
+    title: 'Weigh-in · after',
+    heightRatio: 1.333,
+    image: require('../../../../assets/images/stats/transform/loss-after.jpg'),
+  },
+  {
+    id: 'g11',
+    title: 'Bulk · before',
+    heightRatio: 1.333,
+    image: require('../../../../assets/images/stats/transform/gain-before.jpg'),
+  },
+  {
+    id: 'g12',
+    title: 'Bulk · after',
+    heightRatio: 1.333,
+    image: require('../../../../assets/images/stats/transform/gain-after.jpg'),
+  },
+  {
+    id: 'g13',
+    title: 'Month 3 progress',
+    heightRatio: 1.333,
+    image: require('../../../../assets/images/stats/transform/loss-month3.jpg'),
   },
 ];
 

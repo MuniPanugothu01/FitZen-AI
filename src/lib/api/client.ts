@@ -97,6 +97,14 @@ async function accessTokenForRequest(): Promise<string> {
 }
 
 /**
+ * A valid access token for requests the client cannot make itself (for
+ * example authenticated image loads), refreshing first if needed.
+ */
+export function getAccessToken(): Promise<string> {
+  return accessTokenForRequest();
+}
+
+/**
  * Calls the gateway. Authenticated calls refresh an expired access token and
  * retry once if the gateway reports TOKEN_EXPIRED (the request never reached
  * a service, so the retry is safe).

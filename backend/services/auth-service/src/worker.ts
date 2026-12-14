@@ -3,8 +3,9 @@ import type { Server } from 'node:http';
 import {
   closeServer,
   connectMongo,
-  createLogger,
   createRedis,
+  createServiceLogger,
+  exitAfterFatal,
   healthRouter,
   pingMongo,
   pingRedis,
@@ -12,12 +13,13 @@ import {
 } from '@fitzen/backend-shared';
 import { createQueueWorker } from '@fitzen/backend-shared/queue';
 import { AUTH_QUEUE, loadConfig } from './config';
-import { DevMailboxAdapter, SmtpAdapter, type EmailAdapter } from './email';
+import { DevMailboxAdapter, SmtpAdapter, TestDomainRoutingAdapter, type EmailAdapter } from './email';
 import { registerModels } from './models';
 import { authJobHandlers } from './processors';
 
 const config = loadConfig();
-const logger = createLogger('auth-worker', config.LOG_LEVEL);
+const logging = createServiceLogger('auth-worker', config.LOG_LEVEL);
+const { logger } = logging;
 
 async function main() {
   const conn = await connectMongo({
@@ -52,7 +54,10 @@ async function main() {
       const { code, responseCode } = err as { code?: string; responseCode?: number };
       logger.error({ host: config.SMTP_HOST, port: config.SMTP_PORT, code, responseCode }, 'smtp verification failed; check SMTP_* settings');
     }
-    email = smtp;
+    email =
+      config.ENABLE_DEV_MAILBOX && config.NODE_ENV !== 'production'
+        ? new TestDomainRoutingAdapter(smtp, new DevMailboxAdapter(models))
+        : smtp;
   } else {
     email = new DevMailboxAdapter(models);
   }
@@ -72,7 +77,7 @@ async function main() {
     { name: 'worker', run: () => worker.close() },
     { name: 'redis', run: () => redis.quit() },
     { name: 'mongo', run: () => conn.close() },
-  ]);
+  ], { flushLogs: logging.flushLogs });
 
   const health = express();
   health.disable('x-powered-by');
@@ -97,7 +102,4 @@ async function main() {
   });
 }
 
-main().catch((err: Error) => {
-  logger.fatal({ errName: err.name, errMessage: err.message }, 'auth-worker failed to start');
-  process.exit(1);
-});
+main().catch((err: Error) => exitAfterFatal(logging, err, 'auth-worker failed to start'));

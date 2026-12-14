@@ -36,6 +36,7 @@ export const ERROR_CODES = [
   'RATE_LIMITED',
   'UPSTREAM_UNAVAILABLE',
   'UPSTREAM_TIMEOUT',
+  'AI_UNAVAILABLE',
   'INTERNAL',
 ] as const;
 

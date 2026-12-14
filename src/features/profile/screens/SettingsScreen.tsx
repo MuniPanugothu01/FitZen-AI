@@ -28,6 +28,7 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '@/src/features/auth/context/AuthContext';
 import { useProfile } from '@/src/features/profile/context/ProfileContext';
+import { DEFAULT_AVATAR, useAvatarSource } from '@/src/features/profile/hooks/useAvatarSource';
 import { useTheme } from '@/src/theme/ThemeContext';
 import type { ThemeColors } from '@/src/theme/tokens';
 import { safePush } from '@/src/utils/safeNavigation';
@@ -45,6 +46,7 @@ export function SettingsScreen() {
   const { colors, isDark, setDarkMode } = useTheme();
   const { signOut, user } = useAuth();
   const { profile } = useProfile();
+  const avatarSource = useAvatarSource();
   const [pauseNotifications, setPauseNotifications] = useState(true);
   const styles = createStyles(colors);
 
@@ -96,7 +98,8 @@ export function SettingsScreen() {
           onPress={() => safePush('/edit-profile')}
         >
           <Image
-            source={require('../../../../assets/avatars/dummy-user.jpg')}
+            source={avatarSource}
+            placeholder={DEFAULT_AVATAR}
             style={styles.avatar}
             contentFit="cover"
           />

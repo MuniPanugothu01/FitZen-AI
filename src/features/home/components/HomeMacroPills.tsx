@@ -1,14 +1,23 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { HOME_MACROS } from '@/src/features/home/data/homeFeed';
+import type { HomeMacro } from '@/src/features/home/utils/homeViewModel';
+
+const PLACEHOLDER: { id: string; label: string; goalG: number | null }[] = [
+  { id: 'carbs', label: 'Carbs', goalG: null },
+  { id: 'protein', label: 'Protein', goalG: null },
+  { id: 'fat', label: 'Fat', goalG: null },
+];
 
 /**
- * Three translucent macro cards under the calorie gauge.
+ * Three translucent macro cards under the calorie gauge: eaten (from the food
+ * log) / daily target.
  */
-export function HomeMacroPills() {
+export function HomeMacroPills({ macros, eaten }: { macros: HomeMacro[] | null; eaten?: Partial<Record<HomeMacro['id'], number>> }) {
+  const items = macros ?? PLACEHOLDER;
   return (
     <View style={styles.row}>
-      {HOME_MACROS.map((macro) => {
-        const ratio = Math.min(1, macro.current / macro.goal);
+      {items.map((macro) => {
+        const current = Math.round(eaten?.[macro.id as HomeMacro['id']] ?? 0);
+        const ratio = macro.goalG ? Math.min(1, current / macro.goalG) : 0;
         return (
           <View key={macro.id} style={styles.card}>
             <Text style={styles.label}>{macro.label}</Text>
@@ -16,7 +25,7 @@ export function HomeMacroPills() {
               <View style={[styles.fill, { width: `${Math.max(8, ratio * 100)}%` }]} />
             </View>
             <Text style={styles.value}>
-              {macro.current}/{macro.goal} g
+              {current}/{macro.goalG ?? '—'} g
             </Text>
           </View>
         );

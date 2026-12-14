@@ -15,6 +15,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Eye, EyeOff } from 'lucide-react-native';
 
 export const AUTH_NAVY = '#1B1F4A';
 export const AUTH_NAVY_SOFT = '#4A4F86';
@@ -97,25 +98,44 @@ export function AuthInput({
   ...inputProps
 }: TextInputProps & { label: string; first?: boolean }) {
   const [focused, setFocused] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const isPassword = Boolean(inputProps.secureTextEntry);
+  const ToggleIcon = revealed ? EyeOff : Eye;
   return (
     <>
       <Text style={[styles.label, !first && styles.labelGap]}>{label}</Text>
-      <TextInput
-        placeholderTextColor={AUTH_MUTED}
-        {...inputProps}
-        onFocus={(e) => {
-          setFocused(true);
-          inputProps.onFocus?.(e);
-        }}
-        onBlur={(e) => {
-          setFocused(false);
-          inputProps.onBlur?.(e);
-        }}
+      <View
         style={[
-          styles.input,
+          styles.inputRow,
           { borderBottomColor: focused ? AUTH_NAVY_SOFT : LINE },
         ]}
-      />
+      >
+        <TextInput
+          placeholderTextColor={AUTH_MUTED}
+          {...inputProps}
+          secureTextEntry={isPassword && !revealed}
+          onFocus={(e) => {
+            setFocused(true);
+            inputProps.onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            inputProps.onBlur?.(e);
+          }}
+          style={styles.input}
+        />
+        {isPassword ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+            hitSlop={10}
+            onPress={() => setRevealed((v) => !v)}
+            style={styles.revealBtn}
+          >
+            <ToggleIcon size={20} color={focused ? AUTH_NAVY_SOFT : AUTH_MUTED} strokeWidth={2} />
+          </Pressable>
+        ) : null}
+      </View>
     </>
   );
 }
@@ -250,14 +270,23 @@ const styles = StyleSheet.create({
   labelGap: {
     marginTop: 30,
   },
-  input: {
+  inputRow: {
     marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: 1.2,
+  },
+  input: {
+    flex: 1,
     paddingVertical: 8,
     paddingHorizontal: 0,
     fontSize: 14,
     fontFamily: 'Inter_400Regular',
     color: AUTH_NAVY,
-    borderBottomWidth: 1.2,
+  },
+  revealBtn: {
+    paddingLeft: 10,
+    paddingVertical: 6,
   },
   error: {
     marginTop: 14,

@@ -32,9 +32,29 @@ const profileSchema = new Schema(
     targets: { type: Schema.Types.Mixed, required: true },
     onboardingCompletedAt: { type: Date, required: true },
     version: { type: Number, required: true, default: 1 },
+    /** Bumped on each photo upload, without touching `version`; 0 means no photo. */
+    avatarVersion: { type: Number, required: true, default: 0 },
+    /**
+     * Outbox marker for AI plan generation, written in the same document
+     * update as the profile so it is never lost; a relay publishes it.
+     */
+    planRequest: {
+      type: new Schema(
+        {
+          profileVersion: { type: Number, required: true },
+          reason: { type: String, enum: ['onboarding_completed'], required: true },
+          status: { type: String, enum: ['pending', 'enqueued'], required: true },
+          requestedAt: { type: Date, required: true },
+          enqueuedAt: { type: Date, default: null },
+        },
+        { _id: false, strict: 'throw' },
+      ),
+      default: null,
+    },
   },
   { timestamps: true, collection: 'profiles', strict: 'throw', minimize: false },
 );
+profileSchema.index({ 'planRequest.status': 1 }, { partialFilterExpression: { 'planRequest.status': 'pending' } });
 
 const draftSchema = new Schema(
   {
@@ -72,7 +92,19 @@ const consentEventSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false }, collection: 'consent_events', strict: 'throw' },
 );
 
+/** The owner's profile photo, kept apart so profile reads stay small. */
+const avatarSchema = new Schema(
+  {
+    userId: { type: String, required: true, unique: true },
+    mimeType: { type: String, enum: ['image/jpeg', 'image/png'], required: true },
+    bytes: { type: Number, required: true },
+    data: { type: Buffer, required: true },
+  },
+  { timestamps: true, collection: 'profile_avatars', strict: 'throw' },
+);
+
 export type ProfileDoc = InferSchemaType<typeof profileSchema>;
+export type AvatarDoc = InferSchemaType<typeof avatarSchema>;
 export type DraftDoc = InferSchemaType<typeof draftSchema>;
 export type IdempotencyDoc = InferSchemaType<typeof idempotencySchema>;
 export type ConsentEventDoc = InferSchemaType<typeof consentEventSchema>;
@@ -82,7 +114,11 @@ export type ProfileModels = {
   Draft: Model<DraftDoc>;
   Idempotency: Model<IdempotencyDoc>;
   ConsentEvent: Model<ConsentEventDoc>;
+  /** Inferred: an explicit Model<AvatarDoc> clashes with lean() typing `data` as BSON Binary. */
+  Avatar: ReturnType<typeof avatarModel>;
 };
+
+const avatarModel = (conn: Connection) => conn.model('Avatar', avatarSchema);
 
 export function registerModels(conn: Connection): ProfileModels {
   return {
@@ -90,5 +126,6 @@ export function registerModels(conn: Connection): ProfileModels {
     Draft: conn.model('Draft', draftSchema),
     Idempotency: conn.model('Idempotency', idempotencySchema),
     ConsentEvent: conn.model('ConsentEvent', consentEventSchema),
+    Avatar: avatarModel(conn),
   };
 }

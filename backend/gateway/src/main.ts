@@ -1,11 +1,12 @@
 import type { Server } from 'node:http';
-import { closeServer, createLogger, createRedis, registerShutdown } from '@fitzen/backend-shared';
+import { closeServer, createRedis, createServiceLogger, exitAfterFatal, registerShutdown } from '@fitzen/backend-shared';
 import { createGatewayApp } from './app';
 import { loadConfig } from './config';
 import { createVerifier } from './accessToken';
 
 const config = loadConfig();
-const logger = createLogger('gateway', config.LOG_LEVEL);
+const logging = createServiceLogger('gateway', config.LOG_LEVEL);
+const { logger } = logging;
 
 async function main() {
   const redis = createRedis(config.REDIS_URL, {
@@ -20,7 +21,7 @@ async function main() {
   const { isShuttingDown } = registerShutdown(logger, [
     { name: 'http', run: async () => server && closeServer(server) },
     { name: 'redis', run: () => redis.quit() },
-  ]);
+  ], { flushLogs: logging.flushLogs });
 
   const app = createGatewayApp({ config, logger, redis, verifier, isShuttingDown });
   server = app.listen(config.GATEWAY_PORT, config.GATEWAY_HOST, () => {
@@ -37,7 +38,4 @@ async function main() {
   });
 }
 
-main().catch((err: Error) => {
-  logger.fatal({ errName: err.name, errMessage: err.message }, 'gateway failed to start');
-  process.exit(1);
-});
+main().catch((err: Error) => exitAfterFatal(logging, err, 'gateway failed to start'));

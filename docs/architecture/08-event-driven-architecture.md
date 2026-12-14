@@ -87,6 +87,25 @@ Payloads carry ids and minimal fields, never raw health data.
 Failed jobs after the last attempt go to a **dead-letter queue** (`<queue>.dlq`),
 raise an alert (doc 11) and can be replayed from the admin console.
 
+### 5a. Implemented queues (Phase 1–2)
+
+| Queue | Producer | Consumer | Retry | Notes |
+| --- | --- | --- | --- | --- |
+| `auth` | auth-service | auth worker | 5 attempts, exponential from 5 s | Verification and reset emails |
+| `ai-plan` | profile-service relay (onboarding), ai-orchestrator (regenerate) | ai worker | 3 attempts, exponential 15 s with ±50 % jitter (`PLAN_JOB_OPTIONS`) | Job id `plan-<userId>-v<profileVersion>-a<sequence>`; payload holds ids only |
+
+`ai-plan` uses a minimal transactional outbox: `submitOnboarding` writes
+`planRequest {status: pending}` in the same document update as the profile; a
+relay in profile-service publishes pending markers every 2 s and marks them
+`enqueued`. A crash between publish and mark re-publishes the same job id,
+which BullMQ ignores, and the worker's run-per-job-id check makes redelivery a
+no-op. Only the first onboarding creates a request; profile edits do not (the
+app shows "profile changed" and offers a new plan).
+
+Dead letters: exhausted `ai-plan` jobs stay in BullMQ's failed set for 7 days
+(`removeOnFail`) and the run is marked `failed` with a safe message. A separate
+`.dlq` queue and alerting are not built yet.
+
 ## 6. Ordering and consistency
 
 - Per-user ordering is not guaranteed across queues; consumers read the current

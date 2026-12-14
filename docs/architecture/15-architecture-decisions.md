@@ -59,15 +59,79 @@ Supersedes the original "modular monolith plus worker" proposal.
   Applies to calorie/macro targets, goals, diet, allergies, health conditions,
   injuries, birth date and workout plans.
 
-## ADR-008 Server-state library in the app (Deferred to Phase 2)
+## ADR-008 Server-state library in the app (Decided in Phase 2: custom hook layer)
 
-- Options: TanStack Query vs a small custom hook layer. Decide when the first
-  API screen is built.
+- Options were TanStack Query and a small custom hook layer.
+- Decision: custom layer for now. `ProfileProvider` (`src/features/profile/context`)
+  and `usePlanStatus` (`src/features/home/hooks`) keep state keyed by user id,
+  drop stale responses with a request sequence number, and confirm writes on the
+  server before changing local state. Only two resources exist, so a new
+  dependency is not worth it yet.
+- Revisit when meals/workouts add list pagination or several screens share
+  mutations (Phase 4/5). Moving to TanStack Query then is contained to these files.
 
-## ADR-009 Provider-neutral LLM adapter (Accepted for review)
+## ADR-009 Provider-neutral LLM adapter (Accepted; Groq first, implemented in Phase 2)
 
-- No vendor lock-in; vendor chosen in Phase 6 after offline evals and a cost
-  review. Mock provider for local, CI and load tests.
+- `LlmProvider` interface in `backend/services/ai-orchestrator/src/providers`
+  with `generateStructured` (strict JSON schema output). Adapters: `GroqProvider`
+  (fetch, no SDK) and `MockProvider` (deterministic demo plans for dev/CI).
+  OpenAI is a future adapter behind the same interface; no account or calls.
+- Default Groq model `openai/gpt-oss-20b` (verified on Groq docs Dec 2026:
+  production model, strict `json_schema` support, $0.17 / $0.36 per million
+  input/output tokens). `reasoning_effort: low`, `include_reasoning: false`.
+- Paid calls need two switches: `AI_PROVIDER=groq` and `AI_LIVE_CALLS_ENABLED=true`
+  (plus `GROQ_API_KEY`, backend only). `mock` is refused in production.
+- No real-provider run has been made yet; see the Phase 2 report.
+
+## ADR-012 Agent orchestration framework (Accepted in Phase 2: none for now)
+
+- Evaluated LangGraph.js (graph state machine, checkpointers, human-in-the-loop)
+  and Mastra (agents, workflows, tools, memory, evals; bundles its own server
+  and storage adapters).
+- Phase 2 workflow is two sequential steps (nutrition, workout) behind
+  deterministic eligibility and validation. BullMQ already gives durability,
+  retries with jittered backoff, a dead-letter set and idempotent job ids.
+  A framework would add a second state store and dependency surface without
+  removing code.
+- Decision: plain TypeScript workflow (`planWorkflow.ts`) plus the `PlanAgent`
+  interface. Agents get no tools and no data access.
+- Revisit for the AI coach (multi-turn, tool calls, approvals). LangGraph.js is
+  the first candidate there because its checkpointing maps to ADR-007 proposals;
+  Mastra if we want its eval and memory tooling. At most one will be adopted.
+
+## ADR-013 Per-user service tokens for AI context (Accepted in Phase 2)
+
+- The orchestrator never reads MongoDB. It fetches a minimal, purpose-bound
+  context from `GET /internal/v1/users/:userId/ai-context?purpose=plan_generation`
+  on profile-service.
+- Token: HS256 with `AI_CONTEXT_SECRET` (shared only by these two services,
+  must differ from the gateway secret), issuer `fitzen-ai-orchestrator`,
+  audience `profile-service`, scope `profile:ai-context:read`, subject = the one
+  user, 60 s lifetime. Profile-service rejects a token whose subject differs
+  from the path user (403).
+- The context holds no name, birth date, body measurements, free-text allergy
+  note or raw health conditions; health appears only as coarse flags and only
+  with consent. The gateway does not route `/internal/*` and strips
+  `x-service-auth` from client requests.
+
+## ADR-014 AI meal photos (Accepted in Phase 2, live calls off by default)
+
+- After a plan run is ready, the plan processor queues `plan.images`
+  (`images-<planJobId>`, 3 attempts, 30 s jittered backoff) on the `ai-plan`
+  queue. Photos never block or fail the plan itself.
+- The prompt is built only from the meal's title, description and ingredients
+  (`food-photo-v1`), sanitised and length-capped; no user data is sent.
+- Provider: Gemini image generation through the Interactions API
+  (`gemini-3.1-flash-lite-image`, 1K JPEG, `store: false`). OpenAI is not
+  used. `AI_IMAGE_PROVIDER=none|mock|gemini`; gemini also needs
+  `GEMINI_API_KEY` and `AI_LIVE_CALLS_ENABLED=true`; mock is refused in production.
+- Budgets: per-day global and per-user image counts plus an estimated cost per
+  image counted against `AI_DAILY_COST_BUDGET_USD`, and a provider RPM cap.
+- Storage: `plan_images` in `fitzen_ai` (one per run and slot). Served by
+  `GET /v1/ai/plan/images/:imageId` to the owner only (others get 404), with
+  immutable private caching. The gateway relays image bytes unchanged.
+- The app shows a photo only when one exists; otherwise the meal card keeps
+  its default photo.
 
 ## ADR-010 Hosting provider and region (Deferred to Phase 9)
 

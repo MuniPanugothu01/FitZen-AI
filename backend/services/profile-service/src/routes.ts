@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express';
-import { IDEMPOTENCY_KEY_HEADER, IdempotencyKeySchema, ROUTES } from '@fitzen/contracts';
-import { AppError, getContext, requireUser } from '@fitzen/backend-shared';
+import { AVATAR_BODY_LIMIT, IDEMPOTENCY_KEY_HEADER, IdempotencyKeySchema, ROUTES } from '@fitzen/contracts';
+import { AppError, getContext, jsonBody, requireUser } from '@fitzen/backend-shared';
 import type { ProfileService } from './profileService';
 
 const userIdOf = (res: Response) => getContext(res).userId as string;
@@ -49,6 +49,21 @@ export function profileRoutes(service: ProfileService): Router {
       }
     }
     res.json(await service.updateProfile(userIdOf(res), req.body, expectedVersion));
+  });
+
+  r.get(ROUTES.profile.avatar, async (_req, res) => {
+    const avatar = await service.getAvatar(userIdOf(res));
+    // URLs carry ?v=<avatarVersion>, so a given URL's bytes never change.
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.type(avatar.mimeType).send(avatar.data);
+  });
+
+  r.put(ROUTES.profile.avatar, jsonBody(AVATAR_BODY_LIMIT), async (req, res) => {
+    res.json(await service.setAvatar(userIdOf(res), req.body));
+  });
+
+  r.delete(ROUTES.profile.avatar, async (_req, res) => {
+    res.json(await service.removeAvatar(userIdOf(res)));
   });
 
   return r;

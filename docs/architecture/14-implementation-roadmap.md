@@ -28,10 +28,23 @@ flowchart LR
 | **8 Marketplace and notifications** | Trainers API, nearby search, bookings, notifications API, push tokens, reminders | Coach and notification screens use API | 2 |
 | **9 Hardening and launch** | Load tests, security scan, privacy export/delete, dashboards, alerts, staging soak, store submission | SLOs met in load tests; ASVS checklist done; launch approval | 1–8 |
 
+## Status (December 2026)
+
+Delivered so far (details in `docs/reports/`):
+
+- **Phase 1 (as executed):** gateway, auth-service + worker, profile-service,
+  contracts, onboarding submit, real targets. Covers the original phases 1–3.
+- **Phase 2 (as executed):** dynamic Profile/Home from `GET/PATCH /v1/profile`
+  with per-user cache, and the AI orchestrator foundation: `ai-orchestrator`
+  service (API + worker), plan request outbox in profile-service, internal AI
+  context API, provider adapter (Groq + mock), deterministic safety rules, plan
+  status on Home. Report: `docs/reports/PHASE_2_PROFILE_HOME_AI_REPORT.md`.
+
 ## Exact next phase
 
-**Phase 1 — Foundation.** It only scaffolds infrastructure code and the shared
-contract; it needs no paid services (local Docker only) and installs these
-packages after approval: `express`, `zod`, `mongoose`, `ioredis`, `bullmq`,
-`pino`, `helmet`, `vitest`, `supertest`, `tsx`, `typescript` (backend), and `zod`
-in `packages/contracts`.
+**Phase 3 — Nutrition and Workout services.** Create `nutrition-service` and
+`workout-service` as plan owners (contracts in doc 05 §Plan ownership): accept
+plan proposals from the orchestrator, let the user accept or reject them
+(ADR-007), and back the meal log and workout session screens with real APIs.
+Before that, an authorized live Groq evaluation run (small, budget-capped) to
+record real-provider pass rates against the safety rules.

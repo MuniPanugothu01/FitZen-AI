@@ -34,6 +34,33 @@ export class DevMailboxAdapter implements EmailAdapter {
   }
 }
 
+/** RFC 2606 / 6761 names that can never receive mail. */
+export function isReservedTestAddress(email: string): boolean {
+  const domain = email.split('@').pop()?.toLowerCase() ?? '';
+  return (
+    ['example.com', 'example.net', 'example.org'].includes(domain) ||
+    /\.(test|invalid|example|localhost)$/.test(domain)
+  );
+}
+
+/**
+ * Development-only: mail to reserved test domains goes to the dev mailbox
+ * (it is undeliverable anyway); everything else uses the real provider.
+ */
+export class TestDomainRoutingAdapter implements EmailAdapter {
+  readonly name: string;
+  constructor(
+    private readonly real: EmailAdapter,
+    private readonly devMailbox: EmailAdapter,
+  ) {
+    this.name = `${real.name}+dev-mailbox`;
+  }
+
+  send(message: EmailMessage): Promise<DeliveryResult> {
+    return isReservedTestAddress(message.to) ? this.devMailbox.send(message) : this.real.send(message);
+  }
+}
+
 /** Minimal transport surface so tests can inject a fake. */
 export type SmtpTransport = {
   sendMail(mail: { from: string; to: string; subject: string; text: string }): Promise<{

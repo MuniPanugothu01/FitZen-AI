@@ -1,0 +1,116 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  FitZen log archival: CloudWatch Logs subscription filter -> Firehose -> existing S3 bucket.
+  Creates only the delivery stream, two roles and the subscription filter. The log group and
+  bucket must already exist and are never modified or deleted by this stack. Not deployed
+  automatically; see docs/operations/aws-logging-and-archival.md.
+
+Parameters:
+  LogGroupName:
+    Type: String
+    Default: /fitzen/production
+  BucketName:
+    Type: String
+    Default: fitzen-user-logs-storage-2026
+  FilterPattern:
+    Type: String
+    Default: ''
+    Description: Empty archives every event.
+
+Resources:
+  FirehoseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: firehose.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'sts:ExternalId': !Ref 'AWS::AccountId' }
+      Policies:
+        - PolicyName: fitzen-firehose-to-s3
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:AbortMultipartUpload
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                  - s3:ListBucketMultipartUploads
+                  - s3:PutObject
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${BucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${BucketName}/*
+              - Effect: Allow
+                Action: logs:PutLogEvents
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/kinesisfirehose/fitzen-log-archive:*
+
+  DeliveryStream:
+    Type: AWS::KinesisFirehose::DeliveryStream
+    Properties:
+      DeliveryStreamName: fitzen-log-archive
+      DeliveryStreamType: DirectPut
+      DeliveryStreamEncryptionConfigurationInput:
+        KeyType: AWS_OWNED_CMK
+      ExtendedS3DestinationConfiguration:
+        BucketARN: !Sub arn:${AWS::Partition}:s3:::${BucketName}
+        RoleARN: !GetAtt FirehoseRole.Arn
+        Prefix: 'logs/!{timestamp:yyyy}/!{timestamp:MM}/!{timestamp:dd}/'
+        ErrorOutputPrefix: 'errors/!{firehose:error-output-type}/!{timestamp:yyyy}/!{timestamp:MM}/!{timestamp:dd}/'
+        CompressionFormat: GZIP
+        BufferingHints:
+          IntervalInSeconds: 300
+          SizeInMBs: 5
+        ProcessingConfiguration:
+          Enabled: true
+          Processors:
+            - Type: Decompression
+              Parameters:
+                - { ParameterName: CompressionFormat, ParameterValue: GZIP }
+            - Type: CloudWatchLogProcessing
+              Parameters:
+                - { ParameterName: DataMessageExtraction, ParameterValue: 'true' }
+            - Type: AppendDelimiterToRecord
+              Parameters:
+                - { ParameterName: Delimiter, ParameterValue: '\n' }
+        CloudWatchLoggingOptions:
+          Enabled: true
+          LogGroupName: /aws/kinesisfirehose/fitzen-log-archive
+          LogStreamName: S3Delivery
+
+  LogsToFirehoseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: !Sub 'logs.${AWS::Region}.amazonaws.com' }
+            Action: sts:AssumeRole
+            Condition:
+              StringLike:
+                'aws:SourceArn': !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroupName}:*
+      Policies:
+        - PolicyName: fitzen-logs-to-firehose
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [firehose:PutRecord, firehose:PutRecordBatch]
+                Resource: !GetAtt DeliveryStream.Arn
+
+  SubscriptionFilter:
+    Type: AWS::Logs::SubscriptionFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterName: fitzen-archive-to-s3
+      FilterPattern: !Ref FilterPattern
+      DestinationArn: !GetAtt DeliveryStream.Arn
+      RoleArn: !GetAtt LogsToFirehoseRole.Arn
+
+Outputs:
+  DeliveryStreamArn:
+    Value: !GetAtt DeliveryStream.Arn

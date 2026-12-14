@@ -141,6 +141,9 @@ export function profileDetailSections(
         { label: 'Protein', value: `${targets.proteinG} g` },
         { label: 'Carbs', value: `${targets.carbsG} g` },
         { label: 'Fat', value: `${targets.fatG} g` },
+        ...(targets.waterMl
+          ? [{ label: 'Water', value: `${(targets.waterMl / 1000).toFixed(1)} L (${Math.ceil(targets.waterMl / 250)} glasses)` }]
+          : []),
         { label: 'BMR', value: `${targets.bmrKcal} kcal` },
         { label: 'TDEE', value: `${targets.tdeeKcal} kcal` },
       ],

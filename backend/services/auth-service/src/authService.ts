@@ -227,12 +227,17 @@ export function createAuthService(deps: AuthDeps) {
     async login(input: LoginRequest, userAgent: string | null) {
       const failures = `login-fail:${emailRateKey(input.email)}`;
       const current = Number((await redis.get(`rl:${failures}`)) ?? 0);
-      if (current >= LOGIN_FAILURES_PER_15_MIN) throw rateLimited();
+      if (current >= LOGIN_FAILURES_PER_15_MIN) {
+        logger.warn({ event: 'auth.login.locked_out' }, 'login blocked after repeated failures');
+        throw rateLimited();
+      }
 
       const user = await findUserByEmail(input.email);
       const ok = await verifyPassword(user?.passwordHash ?? (await getDummyHash()), input.password);
       if (!user || !ok || user.status !== 'active') {
         await consumeRateLimit(redis, failures, LOGIN_FAILURES_PER_15_MIN, 900);
+        // Same reason for every failure, so logs cannot be used to enumerate accounts.
+        logger.warn({ event: 'auth.login.failed', reason: 'invalid_credentials' }, 'login failed');
         throw invalidCredentials();
       }
       if (passwordNeedsRehash(user.passwordHash)) {
@@ -243,7 +248,9 @@ export function createAuthService(deps: AuthDeps) {
         throw new AppError(403, 'EMAIL_NOT_VERIFIED', 'Please verify your email. We sent you a new code.');
       }
       await redis.del(`rl:${failures}`);
-      return issueSession(user, userAgent);
+      const session = await issueSession(user, userAgent);
+      logger.info({ event: 'auth.login.succeeded', userId: user._id.toHexString() }, 'login succeeded');
+      return session;
     },
 
     /**
@@ -278,7 +285,10 @@ export function createAuthService(deps: AuthDeps) {
             { $set: { revokedAt: new Date(), revokedReason: 'refresh_reuse' } },
           );
           await revokeInCache([session._id.toHexString()]);
-          logger.warn({ sessionId: session._id.toHexString() }, 'refresh token reuse detected; session revoked');
+          logger.warn(
+            { event: 'security.refresh_token_reuse', sessionId: session._id.toHexString(), userId: String(session.userId) },
+            'refresh token reuse detected; session revoked',
+          );
           throw new AppError(401, 'REFRESH_TOKEN_REUSED', 'Your session has ended. Please sign in again.');
         }
         throw invalidRefresh();
@@ -287,6 +297,7 @@ export function createAuthService(deps: AuthDeps) {
       const user = (await User.findById(rotated.userId).lean()) as UserRecord | null;
       if (!user || user.status !== 'active') throw invalidRefresh();
       const access = await signAccessToken(tokens, user._id.toHexString(), parsed.sessionId);
+      logger.info({ event: 'auth.token.refreshed', userId: user._id.toHexString(), sessionId: parsed.sessionId }, 'session refreshed');
       return {
         user: toPublicUser(user),
         tokens: {
@@ -305,6 +316,7 @@ export function createAuthService(deps: AuthDeps) {
         { $set: { revokedAt: new Date(), revokedReason: 'logout' } },
       );
       await revokeInCache([sessionId]);
+      logger.info({ event: 'auth.logout', userId, sessionId }, 'logged out');
     },
 
     async logoutAll(userId: string, reason: 'logout_all' | 'password_reset' = 'logout_all') {
@@ -314,6 +326,7 @@ export function createAuthService(deps: AuthDeps) {
         { $set: { revokedAt: new Date(), revokedReason: reason } },
       );
       await revokeInCache(active.map((s) => s._id.toHexString()));
+      logger.info({ event: 'auth.sessions_revoked', userId, reason, count: active.length }, 'all sessions revoked');
     },
 
     async me(userId: string, sessionId: string | undefined) {
@@ -394,6 +407,7 @@ export function createAuthService(deps: AuthDeps) {
       if (!user) throw new AppError(400, 'INVALID_CODE', 'This reset link has expired. Please start again.');
       // Receiving the reset code proves ownership of the email address.
       if (!user.emailVerifiedAt) await User.updateOne({ _id: user._id }, { $set: { emailVerifiedAt: now } });
+      logger.info({ event: 'auth.password_reset.completed', userId: user._id.toHexString() }, 'password reset');
       await this.logoutAll(user._id.toHexString(), 'password_reset');
     },
   };
