@@ -1,13 +1,45 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { CalendarCheck } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Clock3 } from 'lucide-react-native';
 import { useTheme } from '@/src/theme/ThemeContext';
 import type { ThemeColors } from '@/src/theme/tokens';
 
+type RoutineItem = {
+  id: string;
+  title: string;
+  streak: string;
+  duration: string;
+  icon: number;
+  iconBg: string;
+};
+
+const ROUTINES: RoutineItem[] = [
+  {
+    id: 'meditate',
+    title: 'Meditate and relax.',
+    streak: 'Streak 5 days',
+    duration: '20 Min',
+    icon: require('../../../../assets/images/home/routine/meditate.png'),
+    iconBg: '#E4F3FC',
+  },
+  {
+    id: 'water',
+    title: 'Drink a glass of water.',
+    streak: 'Streak 2 days',
+    duration: '5 Min',
+    icon: require('../../../../assets/images/home/routine/water.png'),
+    iconBg: '#F0E9FA',
+  },
+];
+
+type Props = {
+  onSeeAll?: () => void;
+};
+
 /**
- * Daily Routine section. Routines and streaks are not stored by any service
- * yet, so this shows an empty state instead of sample items.
+ * Daily Routine list — header + pill cards matching reference icons.
  */
-export function HomeDailyRoutine() {
+export function HomeDailyRoutine({ onSeeAll }: Props) {
   const { colors, isDark } = useTheme();
   const styles = createStyles(colors, isDark);
 
@@ -15,16 +47,56 @@ export function HomeDailyRoutine() {
     <View style={styles.wrap}>
       <View style={styles.header}>
         <Text style={styles.heading}>Daily Routine</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="See all routines"
+          onPress={onSeeAll}
+          hitSlop={8}
+        >
+          <Text style={styles.seeAll}>See All</Text>
+        </Pressable>
       </View>
 
-      <View style={styles.card}>
-        <View style={styles.iconCircle}>
-          <CalendarCheck size={22} color={colors.textMuted} strokeWidth={2} />
-        </View>
-        <View style={styles.copy}>
-          <Text style={styles.title}>No routines yet</Text>
-          <Text style={styles.sub}>Routines from your plan will appear here.</Text>
-        </View>
+      <View style={styles.list}>
+        {ROUTINES.map((item) => (
+          <Pressable
+            key={item.id}
+            accessibilityRole="button"
+            accessibilityLabel={item.title}
+            style={styles.card}
+          >
+            <View
+              style={[
+                styles.iconCircle,
+                {
+                  backgroundColor: isDark
+                    ? item.id === 'meditate'
+                      ? 'rgba(107,182,232,0.18)'
+                      : 'rgba(176,138,217,0.18)'
+                    : item.iconBg,
+                },
+              ]}
+            >
+              <Image
+                source={item.icon}
+                contentFit="contain"
+                style={styles.iconImage}
+              />
+            </View>
+
+            <View style={styles.copy}>
+              <Text style={styles.title} numberOfLines={1}>
+                {item.title}
+              </Text>
+              <Text style={styles.streak}>{item.streak}</Text>
+            </View>
+
+            <View style={styles.timeCol}>
+              <Clock3 size={16} color={colors.textMuted} strokeWidth={2} />
+              <Text style={styles.timeText}>{item.duration}</Text>
+            </View>
+          </Pressable>
+        ))}
       </View>
     </View>
   );
@@ -48,6 +120,15 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       lineHeight: 26,
       fontFamily: 'Inter_700Bold',
       color: colors.text,
+    },
+    seeAll: {
+      fontSize: 14,
+      lineHeight: 18,
+      fontFamily: 'Inter_500Medium',
+      color: colors.textMuted,
+    },
+    list: {
+      gap: 12,
     },
     card: {
       flexDirection: 'row',
@@ -73,11 +154,16 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       borderRadius: 26,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? colors.chip : '#F2F4F5',
+      overflow: 'hidden',
+    },
+    iconImage: {
+      width: 30,
+      height: 30,
     },
     copy: {
       flex: 1,
       gap: 3,
+      paddingRight: 4,
     },
     title: {
       fontSize: 15,
@@ -85,10 +171,22 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       fontFamily: 'Inter_700Bold',
       color: colors.text,
     },
-    sub: {
+    streak: {
       fontSize: 13,
       lineHeight: 17,
       fontFamily: 'Inter_400Regular',
+      color: colors.textMuted,
+    },
+    timeCol: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      minWidth: 44,
+    },
+    timeText: {
+      fontSize: 12,
+      lineHeight: 15,
+      fontFamily: 'Inter_500Medium',
       color: colors.textMuted,
     },
   });

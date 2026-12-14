@@ -1,20 +1,22 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Plus } from 'lucide-react-native';
-import type { HomeMealSlot } from '@/src/features/home/data/homeFeed';
+import { Check, Plus } from 'lucide-react-native';
+import type { HomeMealPlanItem } from '@/src/features/home/data/homeFeed';
 import { useTheme } from '@/src/theme/ThemeContext';
 
 type Props = {
-  meal: HomeMealSlot;
-  onPress?: (meal: HomeMealSlot) => void;
+  meal: HomeMealPlanItem;
+  onToggle?: (id: string) => void;
+  onPress?: (meal: HomeMealPlanItem) => void;
 };
 
 const ICON_SIZE = 64;
 
 /**
- * Reference meal row — circular food thumb, title, plus action to log.
+ * Reference meal row — circular food thumb, title + range, plus / check action.
  */
-export function HomeMealPlanCard({ meal, onPress }: Props) {
+export function HomeMealPlanCard({ meal, onToggle, onPress }: Props) {
+  const completed = meal.completed;
   const { colors, isDark } = useTheme();
 
   return (
@@ -56,21 +58,34 @@ export function HomeMealPlanCard({ meal, onPress }: Props) {
 
         <View style={styles.copy}>
           <Text style={[styles.title, { color: colors.text }]}>{meal.title}</Text>
-          <Text style={[styles.sub, { color: colors.textMuted }]}>Tap + to log this meal</Text>
+          <Text style={[styles.sub, { color: colors.textMuted }]}>
+            Recommended: {meal.recommendedMin} — {meal.recommendedMax} kcal
+          </Text>
         </View>
       </Pressable>
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Log ${meal.title}`}
-        onPress={() => onPress?.(meal)}
+        accessibilityLabel={
+          completed ? `Mark ${meal.title} incomplete` : `Add ${meal.title}`
+        }
+        accessibilityState={{ checked: completed }}
+        onPress={() => onToggle?.(meal.id)}
         style={({ pressed }) => [
           styles.actionBtn,
           { backgroundColor: colors.primary },
           pressed && { opacity: 0.85 },
         ]}
       >
-        <Plus size={22} color={colors.primaryForeground} strokeWidth={2.4} />
+        {completed ? (
+          <Check
+            size={22}
+            color={colors.primaryForeground}
+            strokeWidth={2.8}
+          />
+        ) : (
+          <Plus size={22} color={colors.primaryForeground} strokeWidth={2.4} />
+        )}
       </Pressable>
     </View>
   );

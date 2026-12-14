@@ -1,68 +1,46 @@
-import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
-import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BadgeCheck,
-  Pencil,
+  Flame,
+  Heart,
+  MessageCircle,
+  MoreHorizontal,
   Settings,
+  SquareStack,
   Trophy,
-  UserRound,
   Zap,
   type LucideIcon,
 } from 'lucide-react-native';
-import { useAuth } from '@/src/features/auth/context/AuthContext';
-import { ONBOARDING_START_ROUTE } from '@/src/features/auth/utils/postAuthRoute';
-import { useProfile } from '@/src/features/profile/context/ProfileContext';
-import { GOAL_LABELS, profileDetailSections } from '@/src/features/profile/utils/profileFormat';
 import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
-import { describeApiError } from '@/src/lib/api/errors';
 import { useTheme } from '@/src/theme/ThemeContext';
 import type { ThemeColors } from '@/src/theme/tokens';
-import { safeNavigate, safePush } from '@/src/utils/safeNavigation';
+import { safePush } from '@/src/utils/safeNavigation';
 
-type ProfileTab = 'details' | 'challenge' | 'badge';
+type ProfileTab = 'feed' | 'challenge' | 'badge';
 
 const TABS: {
   id: ProfileTab;
   label: string;
   Icon: LucideIcon;
 }[] = [
-  { id: 'details', label: 'Details', Icon: UserRound },
+  { id: 'feed', label: 'Feed', Icon: SquareStack },
   { id: 'challenge', label: 'Challenge', Icon: Zap },
   { id: 'badge', label: 'Badge', Icon: Trophy },
 ];
 
 /**
- * Profile screen — same layout; shows the signed-in user's saved profile
- * and server-calculated targets.
+ * Profile screen — same layout; colors follow light/dark theme.
  */
 export function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { user } = useAuth();
-  const { status, profile, targets, error, fromCache, refresh } = useProfile();
-  const [tab, setTab] = useState<ProfileTab>('details');
+  const [tab, setTab] = useState<ProfileTab>('feed');
   const styles = createStyles(colors);
-  const { refreshControl } = usePullToRefresh(() => refresh({ force: true }));
-
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
-  );
-
-  const sections = useMemo(
-    () => (profile && targets ? profileDetailSections({ profile, targets }, { fromCache }) : []),
-    [profile, targets, fromCache],
-  );
-
-  const name = profile?.displayName ?? user?.displayName ?? '';
-  const subtitle = profile
-    ? `${GOAL_LABELS[profile.fitnessGoal]} · ${profile.ageYears} years`
-    : (user?.email ?? '');
+  const { refreshControl } = usePullToRefresh();
 
   return (
     <View style={[styles.root, { paddingTop: Math.max(insets.top, 10) }]}>
@@ -71,6 +49,15 @@ export function ProfileScreen() {
       <View style={styles.topBar}>
         <Text style={styles.topTitle}>My profile</Text>
         <View style={styles.topActions}>
+          <View style={styles.streakChip}>
+            <Flame
+              size={16}
+              color={colors.primary}
+              fill={colors.primary}
+              strokeWidth={2}
+            />
+            <Text style={styles.streakCount}>5</Text>
+          </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Settings"
@@ -102,16 +89,17 @@ export function ProfileScreen() {
           accessibilityRole="button"
           accessibilityLabel="Edit profile"
           onPress={() => safePush('/edit-profile')}
-          disabled={!profile}
           style={styles.nameRow}
         >
-          <Text style={styles.name}>{name || ' '}</Text>
-          {user?.emailVerified ? (
-            <BadgeCheck size={22} color={colors.text} fill={colors.primary} strokeWidth={2} />
-          ) : null}
-          {profile ? <Pencil size={16} color={colors.textMuted} strokeWidth={2.2} /> : null}
+          <Text style={styles.name}>Your Name</Text>
+          <BadgeCheck
+            size={22}
+            color={colors.text}
+            fill={colors.primary}
+            strokeWidth={2}
+          />
         </Pressable>
-        <Text style={styles.stats}>{subtitle}</Text>
+        <Text style={styles.stats}>10.2k followers · 142 following</Text>
 
         <View style={styles.tabsRow}>
           {TABS.map((item) => {
@@ -130,7 +118,9 @@ export function ProfileScreen() {
                   color={active ? colors.primaryForeground : colors.text}
                   strokeWidth={2.2}
                 />
-                <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
+                <Text
+                  style={[styles.tabLabel, active && styles.tabLabelActive]}
+                >
                   {item.label}
                 </Text>
               </Pressable>
@@ -138,57 +128,63 @@ export function ProfileScreen() {
           })}
         </View>
 
-        {tab !== 'details' ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>
-              {tab === 'challenge' ? 'No challenges yet' : 'No badges earned yet'}
-            </Text>
-          </View>
-        ) : status === 'loading' || status === 'signedOut' ? (
-          <View style={styles.emptyCard}>
-            <ActivityIndicator color={colors.text} />
-            <Text style={[styles.emptyText, styles.gapTop]}>Loading your profile…</Text>
-          </View>
-        ) : status === 'missing' ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>Your profile isn&apos;t set up yet.</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => safeNavigate(ONBOARDING_START_ROUTE)}
-              style={[styles.actionBtn, styles.gapTop]}
-            >
-              <Text style={styles.actionText}>Finish setup</Text>
-            </Pressable>
-          </View>
-        ) : status === 'error' ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>{describeApiError(error)}</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void refresh({ force: true })}
-              style={[styles.actionBtn, styles.gapTop]}
-            >
-              <Text style={styles.actionText}>Retry</Text>
-            </Pressable>
+        {tab === 'feed' ? (
+          <View style={styles.postCard}>
+            <View style={styles.postHeader}>
+              <Image
+                source={require('../../../../assets/avatars/dummy-user.jpg')}
+                style={styles.postAvatar}
+                contentFit="cover"
+              />
+              <View style={styles.postHeaderCopy}>
+                <Text style={styles.postName}>Your Name</Text>
+                <Text style={styles.postTime}>3h ago</Text>
+              </View>
+            </View>
+
+            <Text style={styles.caption}>Beautiful landscape 😍 🌱</Text>
+
+            <Image
+              source={require('../../../../assets/images/profile/feed-landscape.jpg')}
+              style={styles.postImage}
+              contentFit="cover"
+            />
+
+            <View style={styles.postFooter}>
+              <View style={styles.reactionRow}>
+                <View style={styles.reactionChip}>
+                  <MessageCircle
+                    size={15}
+                    color={colors.text}
+                    strokeWidth={2.1}
+                  />
+                  <Text style={styles.reactionText}>12</Text>
+                </View>
+                <View style={styles.reactionChip}>
+                  <Heart size={15} color={colors.text} strokeWidth={2.1} />
+                  <Text style={styles.reactionText}>40</Text>
+                </View>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="More options"
+                style={styles.moreBtn}
+              >
+                <MoreHorizontal
+                  size={20}
+                  color={colors.text}
+                  strokeWidth={2.2}
+                />
+              </Pressable>
+            </View>
           </View>
         ) : (
-          <View style={styles.sections}>
-            {error || fromCache ? (
-              <Text style={styles.staleNote}>
-                {error ? "Couldn't refresh. " : ''}Showing your last saved profile.
-              </Text>
-            ) : null}
-            {sections.map((section) => (
-              <View key={section.title} style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>{section.title}</Text>
-                {section.rows.map((row) => (
-                  <View key={row.label} style={styles.row}>
-                    <Text style={styles.rowLabel}>{row.label}</Text>
-                    <Text style={styles.rowValue}>{row.value}</Text>
-                  </View>
-                ))}
-              </View>
-            ))}
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>
+              {tab === 'challenge'
+                ? 'No challenges yet'
+                : 'No badges earned yet'}
+            </Text>
           </View>
         )}
       </ScrollView>
@@ -219,6 +215,21 @@ function createStyles(colors: ThemeColors) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
+    },
+    streakChip: {
+      minHeight: 40,
+      paddingHorizontal: 12,
+      borderRadius: 999,
+      backgroundColor: colors.chip,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    streakCount: {
+      fontSize: 15,
+      lineHeight: 20,
+      fontFamily: 'Inter_700Bold',
+      color: colors.text,
     },
     iconBtn: {
       width: 40,
@@ -294,55 +305,87 @@ function createStyles(colors: ThemeColors) {
     tabLabelActive: {
       color: colors.primaryForeground,
     },
-    sections: {
-      gap: 14,
-    },
-    staleNote: {
-      fontSize: 12,
-      lineHeight: 16,
-      fontFamily: 'Inter_500Medium',
-      color: colors.textMuted,
-      textAlign: 'center',
-    },
-    sectionCard: {
+    postCard: {
       backgroundColor: colors.card,
       borderRadius: 24,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
+      padding: 14,
     },
-    sectionTitle: {
+    postHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginBottom: 12,
+    },
+    postAvatar: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+    },
+    postHeaderCopy: {
+      flex: 1,
+    },
+    postName: {
       fontSize: 15,
       lineHeight: 20,
       fontFamily: 'Inter_700Bold',
       color: colors.text,
-      marginBottom: 8,
     },
-    row: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'flex-start',
-      gap: 12,
-      paddingVertical: 6,
-    },
-    rowLabel: {
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: 'Inter_500Medium',
+    postTime: {
+      marginTop: 1,
+      fontSize: 12,
+      lineHeight: 16,
+      fontFamily: 'Inter_400Regular',
       color: colors.textMuted,
     },
-    rowValue: {
-      flex: 1,
-      textAlign: 'right',
+    caption: {
+      fontSize: 15,
+      lineHeight: 21,
+      fontFamily: 'Inter_400Regular',
+      color: colors.text,
+      marginBottom: 12,
+    },
+    postImage: {
+      width: '100%',
+      height: 190,
+      borderRadius: 18,
+      backgroundColor: colors.chip,
+      marginBottom: 12,
+    },
+    postFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    reactionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    reactionChip: {
+      minHeight: 34,
+      paddingHorizontal: 12,
+      borderRadius: 999,
+      backgroundColor: colors.chip,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    reactionText: {
       fontSize: 13,
-      lineHeight: 18,
+      lineHeight: 17,
       fontFamily: 'Inter_600SemiBold',
       color: colors.text,
+    },
+    moreBtn: {
+      width: 34,
+      height: 34,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     emptyCard: {
       backgroundColor: colors.card,
       borderRadius: 24,
       paddingVertical: 36,
-      paddingHorizontal: 20,
       alignItems: 'center',
     },
     emptyText: {
@@ -350,22 +393,6 @@ function createStyles(colors: ThemeColors) {
       lineHeight: 19,
       fontFamily: 'Inter_500Medium',
       color: colors.textMuted,
-      textAlign: 'center',
-    },
-    gapTop: {
-      marginTop: 12,
-    },
-    actionBtn: {
-      paddingHorizontal: 18,
-      paddingVertical: 10,
-      borderRadius: 999,
-      backgroundColor: colors.primary,
-    },
-    actionText: {
-      fontSize: 13,
-      lineHeight: 17,
-      fontFamily: 'Inter_700Bold',
-      color: colors.primaryForeground,
     },
   });
 }

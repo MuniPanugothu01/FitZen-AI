@@ -9,7 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { ChevronDown } from 'lucide-react-native';
 import { colors } from '@/src/constants/colors';
-import type { HomeView } from '@/src/features/home/utils/homeViewModel';
+import { HOME_STATS } from '@/src/features/home/data/homeFeed';
 import { HomeKcalGauge } from '@/src/features/home/components/HomeKcalGauge';
 import { HomeMacroPills } from '@/src/features/home/components/HomeMacroPills';
 import { HomeTopHeader } from '@/src/features/home/components/HomeTopHeader';
@@ -21,16 +21,13 @@ const CURVE_DEPTH = 48;
 
 type Props = {
   topInset: number;
-  /** null while the profile is loading or unavailable. */
-  view: HomeView | null;
   onSeeStats?: () => void;
 };
 
 /**
- * Lime hero block: header, greeting, BMR/TDEE + calorie target gauge,
- * macro targets, SEE STATS.
+ * Lime hero block: header, eaten/burned + gauge, macros, SEE STATS.
  */
-export function HomeStatsHero({ topInset, view, onSeeStats }: Props) {
+export function HomeStatsHero({ topInset, onSeeStats }: Props) {
   const { width } = useWindowDimensions();
   const { colors: themeColors } = useTheme();
   const { unreadCount } = useNotifications();
@@ -59,31 +56,25 @@ export function HomeStatsHero({ topInset, view, onSeeStats }: Props) {
           onNotifyPress={() => safePush('/notifications')}
         />
 
-        <View style={styles.greetingBlock}>
-          <Text style={styles.greeting} numberOfLines={1}>
-            {view?.greeting ?? ' '}
-          </Text>
-          <Text style={styles.goalLine} numberOfLines={1}>
-            {view?.goalLine ?? ' '}
-          </Text>
-        </View>
-
         <View style={styles.statsRow}>
           <View style={styles.sideStat}>
-            <Text style={styles.sideLabel}>BMR</Text>
-            <Text style={styles.sideValue}>{view?.bmrKcal ?? '—'}</Text>
+            <Text style={styles.sideLabel}>Eaten</Text>
+            <Text style={styles.sideValue}>{HOME_STATS.eaten}</Text>
           </View>
 
-          <HomeKcalGauge caption="Kcal target" value={view?.calorieTarget ?? null} progress={0} />
+          <HomeKcalGauge
+            kcalLeft={HOME_STATS.kcalLeft}
+            progress={HOME_STATS.progress}
+          />
 
           <View style={styles.sideStat}>
-            <Text style={styles.sideLabel}>TDEE</Text>
-            <Text style={styles.sideValue}>{view?.tdeeKcal ?? '—'}</Text>
+            <Text style={styles.sideLabel}>Burned</Text>
+            <Text style={styles.sideValue}>{HOME_STATS.burned}</Text>
           </View>
         </View>
 
         <View style={styles.macros}>
-          <HomeMacroPills macros={view?.macros ?? null} />
+          <HomeMacroPills />
         </View>
 
         <View style={{ height: 40 }} />
@@ -130,24 +121,6 @@ const styles = StyleSheet.create({
   gradient: {
     overflow: 'hidden',
   },
-  greetingBlock: {
-    paddingHorizontal: 22,
-    marginTop: 2,
-  },
-  greeting: {
-    fontSize: 18,
-    lineHeight: 24,
-    fontFamily: 'Inter_700Bold',
-    color: '#1B2A2F',
-  },
-  goalLine: {
-    marginTop: 2,
-    fontSize: 13,
-    lineHeight: 17,
-    fontFamily: 'Inter_500Medium',
-    color: '#1B2A2F',
-    opacity: 0.8,
-  },
   statsRow: {
     marginTop: 8,
     flexDirection: 'row',
@@ -167,8 +140,8 @@ const styles = StyleSheet.create({
   },
   sideValue: {
     marginTop: 4,
-    fontSize: 22,
-    lineHeight: 28,
+    fontSize: 28,
+    lineHeight: 34,
     fontFamily: 'Inter_700Bold',
     color: '#1B2A2F',
   },
