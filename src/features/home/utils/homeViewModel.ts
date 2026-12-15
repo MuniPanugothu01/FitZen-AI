@@ -33,7 +33,13 @@ export function homeBannerState(s: ProfileLoadState): HomeBannerState {
   return { kind: 'none' };
 }
 
-export type HomeMacro = { id: 'carbs' | 'protein' | 'fat'; label: string; goalG: number };
+export type HomeMacro = { id: 'carbs' | 'protein' | 'fat' | 'fiber'; label: string; goalG: number };
+
+/** Matches profile-service targets v3 (14 g fibre per 1,000 kcal, clamped). */
+export function dailyFiberGoalG(calories: number, fiberG?: number | null) {
+  if (fiberG != null) return fiberG;
+  return Math.min(45, Math.max(18, Math.round((calories * 14) / 1000)));
+}
 
 export type HomeView = {
   calorieTarget: number;
@@ -68,6 +74,7 @@ export function buildHomeView(response: ProfileResponse): HomeView {
       { id: 'carbs', label: 'Carbs', goalG: targets.carbsG },
       { id: 'protein', label: 'Protein', goalG: targets.proteinG },
       { id: 'fat', label: 'Fat', goalG: targets.fatG },
+      { id: 'fiber', label: 'Fibre', goalG: dailyFiberGoalG(targets.calories, targets.fiberG) },
     ],
     notes,
   };
