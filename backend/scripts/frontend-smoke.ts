@@ -19,15 +19,15 @@ import {
   postPath,
   type PlanStatusResponse,
 } from '@fitzen/contracts';
-import { mealSlotView, routineItems } from '../../src/features/home/utils/planViewModel';
-import { localDateKey, slotEntries } from '../../src/features/meal-log/utils/mealLogViewModel';
-import { INITIAL_ANSWERS } from '../../src/features/onboarding/data/onboardingStorage';
-import { fromOnboardingDraft, toOnboardingDraft } from '../../src/features/onboarding/utils/onboardingDraft';
-import { toOnboardingPayload } from '../../src/features/onboarding/utils/onboardingPayload';
-import type { OnboardingAnswers } from '../../src/types/onboarding';
-import { buildHomeView } from '../../src/features/home/utils/homeViewModel';
-import { buildProfileUpdate, toEditForm } from '../../src/features/profile/utils/profileEditForm';
-import { readCacheEntry, toCacheEntry } from '../../src/features/profile/data/profileCacheEntry';
+import { mealSlotView, routineItems } from '../../app/src/features/home/utils/planViewModel';
+import { localDateKey, slotEntries } from '../../app/src/features/meal-log/utils/mealLogViewModel';
+import { INITIAL_ANSWERS } from '../../app/src/features/onboarding/data/onboardingStorage';
+import { fromOnboardingDraft, toOnboardingDraft } from '../../app/src/features/onboarding/utils/onboardingDraft';
+import { toOnboardingPayload } from '../../app/src/features/onboarding/utils/onboardingPayload';
+import type { OnboardingAnswers } from '../../app/src/types/onboarding';
+import { buildHomeView } from '../../app/src/features/home/utils/homeViewModel';
+import { buildProfileUpdate, toEditForm } from '../../app/src/features/profile/utils/profileEditForm';
+import { readCacheEntry, toCacheEntry } from '../../app/src/features/profile/data/profileCacheEntry';
 
 const BASE = 'http://127.0.0.1:8080';
 async function api(method: string, path: string, body?: unknown, token?: string, headers: Record<string, string> = {}) {

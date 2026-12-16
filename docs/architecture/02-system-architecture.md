@@ -1,19 +1,12 @@
 # 02 — System Architecture
 
-## 1. Recommendation
+## 1. Implementation overview
 
-**A modular monolith API plus a separate background worker**, both built from the
-same TypeScript codebase in `backend/` (Proposed). The AI orchestrator and the food
-vision workflow are **modules** inside that codebase, not separate services.
-
-Why:
-
-- One team, one repo, 10k users: microservices would add network hops, deployment
-  pipelines and distributed failures without a scaling need.
-- Module boundaries (doc 03) are enforced in code so any module can be extracted
-  later when it has its own scaling or ownership need.
-- Long-running or bursty work (food photo recognition, notifications, target
-  recalculation) runs in the worker process so the API stays fast.
+The repository contains an Expo mobile app and an independently deployable
+backend. The API gateway routes requests to the auth, profile, AI orchestrator,
+social and nutrition services. Auth and AI background workers run as separate
+processes and use BullMQ. MongoDB and Redis are shared infrastructure; each
+service owns its database collections and API boundary.
 
 ## 2. Context diagram
 
@@ -79,9 +72,9 @@ flowchart TB
 | Container | Technology (Proposed) | Status |
 | --- | --- | --- |
 | Expo app | Expo SDK 58, Expo Router, NativeWind | Implemented (UI, seed data) |
-| API | Node.js LTS, Express, TypeScript, Zod, Mongoose | Proposed |
-| Worker | Same codebase, BullMQ consumers | Proposed |
-| Shared contracts | `packages/contracts` (Zod schemas + TS types) | Proposed |
+| Backend APIs | Gateway plus auth, profile, AI, social and nutrition services (Node.js, Express, TypeScript) | Implemented |
+| Workers | Auth and AI BullMQ worker processes | Implemented |
+| Shared contracts | `packages/contracts` (Zod schemas + TS types) | Implemented |
 | Database | MongoDB 7 replica set (Atlas or self-hosted) | Proposed |
 | Cache / queues / rate limits | Redis 7 | Proposed |
 | Object storage | S3-compatible bucket + CDN | Proposed |
@@ -91,16 +84,11 @@ flowchart TB
 
 ```text
 FitZen_AI/
-  app/                    Expo Router routes (Implemented)
-  src/                    App features, components, hooks (Implemented)
+  app/                    Expo project, with routes in src/app and features in src
+  backend/                Gateway, independently deployable services and workers
   packages/contracts/     Zod schemas + TS types shared by app and backend
-  backend/
-    src/
-      modules/<module>/   routes, service, repository, schemas, events
-      platform/           http, db, cache, queue, logger, config, auth
-      worker.ts           BullMQ entry point
-      server.ts           HTTP entry point
-  docs/architecture/      These documents
+  infrastructure/         Docker, monitoring and deployment configuration
+  docs/                   Architecture, operations and reports
 ```
 
 ## 5. Request lifecycle (non-AI)
@@ -121,7 +109,7 @@ sequenceDiagram
 
 ## 6. Frontend integration (Proposed)
 
-- `src/lib/api/` — typed fetch client generated from / typed by `packages/contracts`.
+- `app/src/lib/api/` — typed fetch client generated from / typed by `packages/contracts`.
 - Auth tokens stored in `expo-secure-store` (requires a dev-client rebuild; doc 13).
 - Server state cached with a query library (decision deferred to Phase 2, ADR-008).
 - Existing seed files (`homeFeed.ts`, `mealsTimelineSeed`, `statsFeed`, etc.) are

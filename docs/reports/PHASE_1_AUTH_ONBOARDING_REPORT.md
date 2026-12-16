@@ -114,7 +114,7 @@ ADR-001 (doc 15) was updated from "modular monolith" to this design.
 
 ### Mobile app — implemented and typechecked; the API logic was live-tested, the UI was not run on a device
 
-- `src/lib/api/*` is the API layer:
+- `app/src/lib/api/*` is the API layer:
   - The gateway URL comes from `EXPO_PUBLIC_API_URL`, otherwise from the Metro
     host's IP on port 8080.
   - Requests time out after 15 seconds.

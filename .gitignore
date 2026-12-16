@@ -46,3 +46,10 @@ backend/**/dist/
 # generated native folders
 /ios
 /android
+/app/ios
+
+# Generated Android build output. Keep app/android source and native config tracked.
+/app/android/.gradle/
+/app/android/.kotlin/
+/app/android/build/
+/app/android/app/build/

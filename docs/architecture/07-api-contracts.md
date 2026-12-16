@@ -116,7 +116,7 @@ event: done      data: {"messageId":"..."}
 
 `PUT /v1/onboarding` body = `OnboardingPayload` (schemaVersion 1). The frontend
 builds this exact object in
-`src/features/onboarding/utils/onboardingPayload.ts` (**Implemented**); the
+`app/src/features/onboarding/utils/onboardingPayload.ts` (**Implemented**); the
 backend validates it with the same Zod schema (**Proposed**, Phase 3).
 
 | # | Field | Screen (route) | Type / enum | Validation | Frontend | Backend |

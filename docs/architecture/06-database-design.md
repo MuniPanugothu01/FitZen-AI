@@ -10,7 +10,7 @@ pattern). Mongoose models in `backend/src/modules/<module>/models`, with
 - All documents have `createdAt`, `updatedAt` (UTC). User-owned documents have
   `userId` and every query filters by it.
 - Enum values are **identical** to `packages/contracts` and to the frontend types
-  in `src/types/onboarding.ts` (see §4 and doc 07 §5).
+  in `app/src/types/onboarding.ts` (see §4 and doc 07 §5).
 - Canonical units: kilograms, centimetres, grams, kcal. Display units are a
   user preference only.
 - Soft delete (`deletedAt`) for user content; hard delete by the privacy job
@@ -76,7 +76,7 @@ erDiagram
 
 Stored in `onboarding_responses.answers` and copied to `user_profiles`. Field names
 and enums match the frontend `OnboardingPayload` built by
-`src/features/onboarding/utils/onboardingPayload.ts` (Implemented).
+`app/src/features/onboarding/utils/onboardingPayload.ts` (Implemented).
 
 ```json
 {

@@ -1,0 +1,64 @@
+name: Backend CI
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "packages/contracts/**"
+      - "docker-compose.yml"
+      - "infrastructure/**"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "packages/contracts/**"
+      - "docker-compose.yml"
+      - "infrastructure/**"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install contracts
+        run: npm ci --prefix packages/contracts
+      - name: Install backend workspaces
+        run: npm ci --prefix backend
+      - name: Typecheck backend and contracts
+        run: npm run typecheck --prefix backend
+      - name: Run backend and contract tests
+        run: npm test --prefix backend
+      - name: Build all backend workspaces
+        run: npm run build --prefix backend
+
+  docker-images:
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build each independent backend image
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dockerfile in backend/gateway/Dockerfile backend/services/*/Dockerfile; do
+            image="fitzen/$(basename "$(dirname "$dockerfile")")"
+            docker build --file "$dockerfile" --tag "$image:ci" .
+          done
+
+# Images are validated but not pushed or deployed. Hosting, runtime secrets,
+# databases, Redis, service URLs, and public gateway exposure are configured
+# later in the selected platform's service settings.

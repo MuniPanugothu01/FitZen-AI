@@ -62,8 +62,8 @@ Supersedes the original "modular monolith plus worker" proposal.
 ## ADR-008 Server-state library in the app (Decided in Phase 2: custom hook layer)
 
 - Options were TanStack Query and a small custom hook layer.
-- Decision: custom layer for now. `ProfileProvider` (`src/features/profile/context`)
-  and `usePlanStatus` (`src/features/home/hooks`) keep state keyed by user id,
+- Decision: custom layer for now. `ProfileProvider` (`app/src/features/profile/context`)
+  and `usePlanStatus` (`app/src/features/home/hooks`) keep state keyed by user id,
   drop stale responses with a request sequence number, and confirm writes on the
   server before changing local state. Only two resources exist, so a new
   dependency is not worth it yet.

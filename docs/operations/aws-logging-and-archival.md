@@ -78,7 +78,7 @@ The application never writes to S3 directly. Firehose does that with its own rol
 
 ## 3. Archival pipeline (manual; template provided)
 
-`infra/aws/log-archival.yaml` is a CloudFormation template that creates **only** these resources:
+`infrastructure/aws/log-archival.yaml` is a CloudFormation template that creates **only** these resources:
 
 - the Firehose role;
 - the Firehose delivery stream;
@@ -90,7 +90,7 @@ It references the existing log group and bucket by name, and never creates or de
 ```bash
 aws cloudformation deploy --region ap-south-1 \
   --stack-name fitzen-log-archival \
-  --template-file infra/aws/log-archival.yaml \
+  --template-file infrastructure/aws/log-archival.yaml \
   --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides LogGroupName=/fitzen/production BucketName=fitzen-user-logs-storage-2026
 ```

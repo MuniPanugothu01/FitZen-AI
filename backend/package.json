@@ -31,9 +31,8 @@
     "keys:generate": "node scripts/generate-dev-keys.mjs",
     "queue:proof": "npm run queue:proof -w @fitzen/auth-service",
     "queue:inspect": "npm run queue:inspect -w @fitzen/auth-service",
-    "smoke:frontend": "tsx --tsconfig ../tsconfig.json scripts/frontend-smoke.ts",
-    "verify:cloud": "tsx --env-file=.env scripts/verify-cloud.ts",
-    "lint": "expo lint"
+    "smoke:frontend": "tsx --tsconfig ../app/tsconfig.json scripts/frontend-smoke.ts",
+    "verify:cloud": "tsx --env-file=.env scripts/verify-cloud.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

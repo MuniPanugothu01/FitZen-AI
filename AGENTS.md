@@ -11,8 +11,10 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 ## Commands
 
 Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+Run Expo and EAS CLI commands from `app/`; run backend scripts from `backend/`.
 
 ```bash
+cd app
 npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
 npx expo start              # start the dev server
 npx expo lint               # lint

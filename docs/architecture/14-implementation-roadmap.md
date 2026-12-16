@@ -18,7 +18,7 @@ flowchart LR
 | Phase | Deliverables | Exit criteria | Depends on |
 | --- | --- | --- | --- |
 | **0 Architecture** (this phase) | 15 docs in `docs/architecture/`; frontend onboarding aligned with the contract (new screens, fields, validation, saved on device, `toOnboardingPayload`) | Docs reviewed and approved; `tsc` and `expo lint` clean | — |
-| **1 Foundation** | `backend/` (Express, TS, config, logger, error handler, health checks), `packages/contracts` with the onboarding schema, `docker compose` for Mongo/Redis/MinIO, CI pipeline, app `src/lib/api` client | API boots locally; contract tests pass in CI | 0 |
+| **1 Foundation** | `backend/` (Express, TS, config, logger, error handler, health checks), `packages/contracts` with the onboarding schema, `docker compose` for Mongo/Redis/MinIO, CI pipeline, app `app/src/lib/api` client | API boots locally; contract tests pass in CI | 0 |
 | **2 Auth and users** | Register, login, refresh rotation, OTP reset, logout, `/me`, edit profile save, settings; `expo-secure-store` (dev-client rebuild) | Auth e2e tests pass; tokens never in AsyncStorage | 1 |
 | **3 Onboarding and targets** | `PUT/GET /onboarding`, calorie engine, `nutrition_targets` versions, outbox + worker skeleton; home shows real target | All doc 07 §5 rows validated server-side; engine unit tests pass | 2 |
 | **4 Meals and foods** | Foods catalogue import, meal logs, custom meals migration from AsyncStorage, daily totals | Meals screens use API; offline read cache | 3 |

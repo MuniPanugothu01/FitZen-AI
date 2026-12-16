@@ -61,7 +61,7 @@ Date: 2026-12-11. Scope: Cloudinary media, CloudWatch structured logging, S3 arc
   - `profile-service/test/avatarMedia.test.ts`;
   - `social-service/test/socialMedia.test.ts`;
   - `ai-orchestrator/test/telemetry.test.ts`.
-- `docs/operations/aws-logging-and-archival.md` and `infra/aws/log-archival.yaml` (not deployed).
+- `docs/operations/aws-logging-and-archival.md` and `infrastructure/aws/log-archival.yaml` (not deployed).
 
 **Modified**
 - **Shared library:**
@@ -130,7 +130,7 @@ Manual steps, all detailed in `docs/operations/aws-logging-and-archival.md`:
    - versioning;
    - a TLS-only bucket policy;
    - a tiering lifecycle with **no expiration**.
-4. Deploy `infra/aws/log-archival.yaml`: Firehose with GZIP output and date prefixes, plus the subscription filter. It creates no buckets or log groups.
+4. Deploy `infrastructure/aws/log-archival.yaml`: Firehose with GZIP output and date prefixes, plus the subscription filter. It creates no buckets or log groups.
 5. Decide the retention: the log group currently never expires, and there is no S3 expiration. Both need your approval.
 
 ## F. Cloudinary setup

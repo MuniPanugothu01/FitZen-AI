@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * Onboarding contract v1. Enum values are the single source of truth for the
- * app (`src/types/onboarding.ts`) and the profile service.
+ * app (`app/src/types/onboarding.ts`) and the profile service.
  * See docs/architecture/07-api-contracts.md §5.
  */
 export const ONBOARDING_SCHEMA_VERSION = 1 as const;
