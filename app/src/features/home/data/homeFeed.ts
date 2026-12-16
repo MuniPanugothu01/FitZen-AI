@@ -17,25 +17,25 @@ export const HOME_MEAL_SLOTS: HomeMealSlot[] = [
   {
     id: 'breakfast',
     title: 'Breakfast',
-    image: require('../../../../assets/images/home/meal-breakfast.jpg'),
-    imageDark: require('../../../../assets/images/home/meal-breakfast.png'),
+    image: require('../../../../assets/images/home/meal-breakfast-light.jpg'),
+    imageDark: require('../../../../assets/images/home/meal-breakfast-dark.png'),
   },
   {
     id: 'lunch',
     title: 'Lunch',
-    image: require('../../../../assets/images/home/meal-lunch.jpg'),
-    imageDark: require('../../../../assets/images/home/meal-lunch.png'),
+    image: require('../../../../assets/images/home/meal-lunch-light.jpg'),
+    imageDark: require('../../../../assets/images/home/meal-lunch-dark.png'),
   },
   {
     id: 'dinner',
     title: 'Dinner',
-    image: require('../../../../assets/images/home/meal-dinner.jpg'),
-    imageDark: require('../../../../assets/images/home/meal-dinner.png'),
+    image: require('../../../../assets/images/home/meal-dinner-light.jpg'),
+    imageDark: require('../../../../assets/images/home/meal-dinner-dark.png'),
   },
   {
     id: 'snack',
     title: 'Snack',
-    image: require('../../../../assets/images/home/meal-snack.jpg'),
-    imageDark: require('../../../../assets/images/home/meal-snack.png'),
+    image: require('../../../../assets/images/home/meal-snack-light.jpg'),
+    imageDark: require('../../../../assets/images/home/meal-snack-dark.png'),
   },
 ];

@@ -55,6 +55,16 @@ npm run dev:profile       # terminal 4
 npm run dev:gateway       # terminal 5
 ```
 
+If the local Redis binary is missing or a configured Redis endpoint is
+unreachable, `npm run dev:all` continues starting the backend processes after
+MongoDB is available. The gateway and APIs expose their liveness routes, but
+Redis-backed rate limits, session revocation, and BullMQ work remain unavailable
+until Redis reconnects; `/health/ready` reports that dependency as unhealthy.
+This degraded mode is for process startup, not a fully functional production
+setup. On AWS, configure a reachable Redis TCP/TLS endpoint in `backend/.env`
+(`REDIS_URL=rediss://...`) rather than relying on the local `.tools/redis`
+binary.
+
 Check health:
 
 ```powershell

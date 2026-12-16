@@ -48,6 +48,8 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "postinstall": "npm ci --prefix ../packages/contracts --omit=dev",
+    "eas-build-pre-install": "node scripts/eas-install-cmake.mjs",
     "start": "expo start --dev-client",
     "start:go": "expo start",
     "android": "expo start --dev-client --android",

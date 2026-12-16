@@ -30,8 +30,6 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: Install shared contract runtime dependencies
-        run: npm ci --prefix packages/contracts --omit=dev
       - name: Install frontend dependencies
         run: npm ci --prefix app
       - name: Lint

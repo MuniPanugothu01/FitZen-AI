@@ -47,7 +47,7 @@ const ICONS = {
   salmon: require('../../../../assets/images/meals/salmon.png'),
   chicken: require('../../../../assets/images/meals/chicken.png'),
   yogurt: require('../../../../assets/images/meals/yogurt.png'),
-  snack: require('../../../../assets/images/home/meal-snack.png'),
+  snack: require('../../../../assets/images/home/meal-snack-dark.png'),
 };
 
 export const MEAL_TYPES: { key: MealType; label: string; icon: ImageSource }[] =
