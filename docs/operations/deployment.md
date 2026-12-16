@@ -14,13 +14,17 @@ Create a Vercel project connected to this repository with:
 - **Root Directory:** `app`
 - **Include source files outside the Root Directory:** enabled, because the
   app imports the shared `packages/contracts` package.
-- **Install Command:** `npm ci`
+- **Install Command:** `npm ci --prefix ../packages/contracts --omit=dev && npm ci`
 - **Build Command:** `npm run build:web`
 - **Output Directory:** `dist`
 - **Environment variable:** `EXPO_PUBLIC_API_URL=https://<public-gateway-origin>`
   for Production, Preview, and Development as appropriate.
 
-These build settings are also in `app/vercel.json`. `EXPO_PUBLIC_*` values are
+The install command first installs the shared contracts package's production
+dependencies alongside its source, then installs the app. Metro resolves
+imports from the real shared-package source path, so this makes `zod`
+resolvable there during Vercel bundling. These build settings are also in
+`app/vercel.json`. `EXPO_PUBLIC_*` values are
 embedded in the client bundle and must contain only public values. Never put
 database, Redis, signing, email, or AI provider credentials in the Vercel app.
 The Vercel build exports the frontend only; it does not start or bundle backend
