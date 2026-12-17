@@ -245,7 +245,7 @@ describe('plan API request limits (jobs processed explicitly)', () => {
       expect(['queued', 'generating']).toContain((await status()).body.status);
       const [job] = await h.producer.queue.getJobs(['waiting', 'delayed'], 0, 0);
       expect(job!.data).toMatchObject({ userId, reason: 'plan_refresh' });
-      await h.processPlanJob(job!.data, meta());
+      await h.processPlanJob(job!.data as PlanGenerationJob, meta());
       await job!.remove();
 
       const fresh = (await status()).body;
@@ -270,7 +270,7 @@ describe('plan API request limits (jobs processed explicitly)', () => {
         request(h.app).post(ROUTES.ai.regeneratePlan).set(INTERNAL_AUTH_HEADER, await h.internal(userId));
       const processQueued = async () => {
         const [job] = await h.producer.queue.getJobs(['waiting', 'delayed'], 0, 0);
-        await h.processPlanJob(job!.data, meta());
+        await h.processPlanJob(job!.data as PlanGenerationJob, meta());
         await job!.remove();
       };
 

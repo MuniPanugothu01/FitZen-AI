@@ -1,5 +1,5 @@
 import express, { type RequestHandler } from 'express';
-import type { Redis } from 'ioredis';
+import type { RedisClient } from '@fitzen/backend-shared';
 import {
   applySecurity,
   errorHandler,
@@ -23,7 +23,7 @@ import { LARGE_BODY_PATHS, ROUTE_TABLE, type Upstream } from './routeTable';
 export type GatewayDeps = {
   config: GatewayConfig;
   logger: Logger;
-  redis: Redis;
+  redis: RedisClient;
   verifier: AccessTokenVerifier;
   isShuttingDown: () => boolean;
 };

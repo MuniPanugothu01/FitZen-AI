@@ -1,28 +1,21 @@
 import type { Request, RequestHandler, Response } from 'express';
-import type { Redis } from 'ioredis';
+import type { RedisClient } from './redis';
 import { AppError } from './errors';
 import type { Logger } from './logger';
 
 export type RateLimitResult = { allowed: boolean; remaining: number; retryAfterSec: number };
 
-const SCRIPT = `
-local current = redis.call('INCR', KEYS[1])
-if current == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
-local ttl = redis.call('TTL', KEYS[1])
-return {current, ttl}
-`;
-
 /** Fixed-window counter stored in Redis so limits hold across instances. */
 export async function consumeRateLimit(
-  redis: Redis,
+  redis: RedisClient,
   key: string,
   limit: number,
   windowSec: number,
 ): Promise<RateLimitResult> {
-  const [count, ttl] = (await redis.eval(SCRIPT, 1, `rl:${key}`, String(windowSec))) as [
-    number,
-    number,
-  ];
+  const redisKey = `rl:${key}`;
+  const count = await redis.incr(redisKey);
+  if (count === 1) await redis.expire(redisKey, windowSec);
+  const ttl = await redis.ttl(redisKey);
   return {
     allowed: count <= limit,
     remaining: Math.max(0, limit - count),
@@ -31,7 +24,7 @@ export async function consumeRateLimit(
 }
 
 export type RateLimiterOptions = {
-  redis: Redis;
+  redis: RedisClient;
   logger: Logger;
   name: string;
   limit: number;

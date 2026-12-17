@@ -9,7 +9,7 @@ import { createApp as createProfileApp } from '../../profile-service/src/app';
 import { loadConfig as loadProfileConfig } from '../../profile-service/src/config';
 import { registerModels as registerProfileModels } from '../../profile-service/src/models';
 import { validPayload } from '../../../../packages/contracts/test/fixtures';
-import { captureLogger, testEncryptionKey, testSecret, uniqueSuffix } from '../../../test-support/helpers';
+import { captureLogger, TEST_UPSTASH_ENV, testEncryptionKey, testSecret, uniqueSuffix } from '../../../test-support/helpers';
 import { createApp } from '../src/app';
 import { createRedisBudget, createRedisImageBudget, type BudgetLimits, type ImageBudgetLimits } from '../src/budget';
 import { INTERNAL_AUDIENCE, loadConfig } from '../src/config';
@@ -66,7 +66,7 @@ export async function createAiHarness(options: HarnessOptions = {}) {
     NODE_ENV: 'test',
     AI_MONGO_URI: inject('mongoUri'),
     AI_MONGO_DB: `fitzen_ai_${suffix}`,
-    REDIS_URL: inject('redisUrl'),
+    ...TEST_UPSTASH_ENV,
     INTERNAL_AUTH_SECRET: internalSecret,
     AI_CONTEXT_SECRET: contextSecret,
     PROFILE_SERVICE_URL: profileUrl,
@@ -74,8 +74,8 @@ export async function createAiHarness(options: HarnessOptions = {}) {
   const conn = await connectMongo({ uri: config.AI_MONGO_URI, dbName: config.AI_MONGO_DB, appName: 'ai', logger: logs.logger });
   const models = registerModels(conn);
   await Promise.all(Object.values(models).map((m) => m.init()));
-  const redis = createRedis(config.REDIS_URL, { role: 'command', logger: logs.logger, name: 'ai-test' });
-  const workerRedis = createRedis(config.REDIS_URL, { role: 'worker', logger: logs.logger, name: 'ai-test-worker' });
+  const redis = createRedis(config, { logger: logs.logger, name: 'ai-test' });
+  const workerRedis = createRedis(config, { logger: logs.logger, name: 'ai-test-worker' });
   // Unique queue per harness so parallel files never share jobs.
   const queueName = `${AI_PLAN_QUEUE}-${suffix}`;
   const job = { ...planGenerationJob, queue: queueName };

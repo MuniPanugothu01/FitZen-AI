@@ -6,6 +6,12 @@ import { createLogger } from '@fitzen/backend-shared';
 /** Unique lowercase suffix so each test file uses its own databases and queues. */
 export const uniqueSuffix = () => `t${randomBytes(4).toString('hex')}`;
 
+/** Dummy Upstash credentials; tests use the in-process Redis store. */
+export const TEST_UPSTASH_ENV = {
+  UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
+  UPSTASH_REDIS_REST_TOKEN: 'test-upstash-token',
+} as const;
+
 export function testKeys() {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   return {

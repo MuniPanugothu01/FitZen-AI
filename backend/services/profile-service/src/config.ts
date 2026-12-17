@@ -6,8 +6,8 @@ import {
   NodeEnvSchema,
   PortSchema,
   SecretSchema,
+  UpstashRedisEnvSchema,
   parseEnv,
-  validateRedisUrl,
 } from '@fitzen/backend-shared';
 
 const schema = z
@@ -32,28 +32,22 @@ const schema = z
      * must differ from INTERNAL_AUTH_SECRET.
      */
     AI_CONTEXT_SECRET: SecretSchema.optional(),
-    /** Publish pending plan requests to the ai-plan queue. Requires REDIS_URL. */
+    /** Publish pending plan requests to the ai-plan queue. Requires Upstash REST credentials. */
     AI_PLAN_ENQUEUE_ENABLED: BooleanStringSchema.default(false),
-    REDIS_URL: z.string().min(1).optional(),
-    REDIS_REQUIRE_TLS: BooleanStringSchema.default(false),
+    UPSTASH_REDIS_REST_URL: UpstashRedisEnvSchema.UPSTASH_REDIS_REST_URL.optional(),
+    UPSTASH_REDIS_REST_TOKEN: UpstashRedisEnvSchema.UPSTASH_REDIS_REST_TOKEN.optional(),
     PLAN_RELAY_INTERVAL_MS: z.coerce.number().int().min(200).max(60_000).default(2_000),
   })
   .superRefine((env, ctx) => {
     if (env.AI_CONTEXT_SECRET && env.AI_CONTEXT_SECRET === env.INTERNAL_AUTH_SECRET) {
       ctx.addIssue({ code: 'custom', path: ['AI_CONTEXT_SECRET'], message: 'Must differ from INTERNAL_AUTH_SECRET' });
     }
-    if (env.AI_PLAN_ENQUEUE_ENABLED && !env.REDIS_URL) {
-      ctx.addIssue({ code: 'custom', path: ['REDIS_URL'], message: 'Required when AI_PLAN_ENQUEUE_ENABLED=true' });
-    }
-    if (env.REDIS_URL) {
-      if (env.NODE_ENV === 'production' && !env.REDIS_REQUIRE_TLS) {
-        ctx.addIssue({ code: 'custom', path: ['REDIS_REQUIRE_TLS'], message: 'Must be true in production' });
-      }
-      try {
-        validateRedisUrl(env.REDIS_URL, { requireTls: env.REDIS_REQUIRE_TLS });
-      } catch (err) {
-        ctx.addIssue({ code: 'custom', path: ['REDIS_URL'], message: (err as Error).message });
-      }
+    if (env.AI_PLAN_ENQUEUE_ENABLED && (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['UPSTASH_REDIS_REST_URL'],
+        message: 'Required when AI_PLAN_ENQUEUE_ENABLED=true',
+      });
     }
   });
 

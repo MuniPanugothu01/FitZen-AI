@@ -17,7 +17,7 @@ import { createApp as createProfileApp } from '../services/profile-service/src/a
 import { loadConfig as loadProfileConfig } from '../services/profile-service/src/config';
 import { registerModels as registerProfileModels } from '../services/profile-service/src/models';
 import { validPayload } from '../../packages/contracts/test/fixtures';
-import { captureLogger, testEncryptionKey, uniqueSuffix, waitFor } from '../test-support/helpers';
+import { captureLogger, TEST_UPSTASH_ENV, testEncryptionKey, uniqueSuffix, waitFor } from '../test-support/helpers';
 
 let auth: AuthHarness;
 let gatewayUrl = '';
@@ -64,14 +64,14 @@ beforeAll(async () => {
   const gatewayLogs = captureLogger('gateway-e2e');
   const gatewayConfig = loadGatewayConfig({
     NODE_ENV: 'test',
-    REDIS_URL: inject('redisUrl'),
+    ...TEST_UPSTASH_ENV,
     JWT_PUBLIC_KEY: auth.config.JWT_PUBLIC_KEY,
     INTERNAL_AUTH_SECRET: auth.config.INTERNAL_AUTH_SECRET,
     AUTH_SERVICE_URL: authUrl,
     PROFILE_SERVICE_URL: profileUrl,
     ENABLE_DEV_ROUTES: 'true',
   } as NodeJS.ProcessEnv);
-  const gatewayRedis = createRedis(gatewayConfig.REDIS_URL, { role: 'command', logger: gatewayLogs.logger, name: 'gateway-e2e' });
+  const gatewayRedis = createRedis(gatewayConfig, { logger: gatewayLogs.logger, name: 'gateway-e2e' });
   cleanup.push(() => gatewayRedis.quit());
   const verifier = await createVerifier(gatewayConfig.JWT_PUBLIC_KEY, gatewayConfig.JWT_ISSUER, gatewayConfig.JWT_AUDIENCE);
   gatewayUrl = await listen(

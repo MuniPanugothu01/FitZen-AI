@@ -1,5 +1,4 @@
-import type { Redis } from 'ioredis';
-import { consumeRateLimit, type Logger } from '@fitzen/backend-shared';
+import { consumeRateLimit, type Logger, type RedisClient } from '@fitzen/backend-shared';
 import type { AiConfig } from './config';
 import { ProviderError, type ProviderName, type TokenUsage } from './providers/types';
 
@@ -38,7 +37,7 @@ const TTL_SEC = 2 * 24 * 60 * 60;
  * requests-per-minute cap for live providers. Counters reset at 00:00 UTC.
  */
 export function createRedisBudget(deps: {
-  redis: Redis;
+  redis: RedisClient;
   limits: BudgetLimits;
   live: boolean;
   logger: Logger;
@@ -110,7 +109,7 @@ export interface ImageBudget {
  * failed request may still be billed.
  */
 export function createRedisImageBudget(deps: {
-  redis: Redis;
+  redis: RedisClient;
   limits: ImageBudgetLimits;
   live: boolean;
   logger: Logger;

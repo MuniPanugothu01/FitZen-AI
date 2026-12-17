@@ -1,6 +1,5 @@
 import express from 'express';
 import type { Connection } from 'mongoose';
-import type { Redis } from 'ioredis';
 import {
   applySecurity,
   errorHandler,
@@ -12,6 +11,7 @@ import {
   requestLogger,
   requireInternalAuth,
   type Logger,
+  type RedisClient,
 } from '@fitzen/backend-shared';
 import type { QueueProducer } from '@fitzen/backend-shared/queue';
 import { INTERNAL_AUDIENCE, type AuthConfig } from './config';
@@ -25,7 +25,7 @@ export type AppDeps = {
   logger: Logger;
   conn: Connection;
   models: AuthModels;
-  redis: Redis;
+  redis: RedisClient;
   producer: QueueProducer;
   tokens: TokenSettings;
   isShuttingDown: () => boolean;

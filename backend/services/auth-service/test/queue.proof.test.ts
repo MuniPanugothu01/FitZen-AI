@@ -1,11 +1,9 @@
 /**
- * BullMQ proof against a real Redis server: a job is added, processed,
+ * Queue proof against the in-process Redis store: a job is added, processed,
  * retried with backoff, and inspected; invalid and permanent failures are not
  * retried; duplicate job ids are de-duplicated.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { inject } from 'vitest';
-import { Queue, type Job } from 'bullmq';
 import { z } from 'zod';
 import { createRedis } from '@fitzen/backend-shared';
 import {
@@ -16,14 +14,14 @@ import {
   defineJob,
   handler,
   queueCounts,
+  type Job,
 } from '@fitzen/backend-shared/queue';
-import { captureLogger, uniqueSuffix, waitFor } from '../../../test-support/helpers';
+import { captureLogger, TEST_UPSTASH_ENV, uniqueSuffix, waitFor } from '../../../test-support/helpers';
 
 const queueName = `proof-${uniqueSuffix()}`;
 const { logger } = captureLogger('queue-proof');
-const redisUrl = inject('redisUrl');
-const producerConn = createRedis(redisUrl, { role: 'worker', logger, name: 'proof-producer' });
-const workerConn = createRedis(redisUrl, { role: 'worker', logger, name: 'proof-worker' });
+const producerConn = createRedis(TEST_UPSTASH_ENV, { logger, name: 'proof-producer' });
+const workerConn = createRedis(TEST_UPSTASH_ENV, { logger, name: 'proof-worker' });
 const producer = new QueueProducer(queueName, producerConn, logger);
 
 const FlakyJob = defineJob({
@@ -60,9 +58,8 @@ const worker = createQueueWorker({
   ],
 });
 
-const queue = producer.queue as Queue;
+const queue = producer.queue;
 
-/** Reads the state first, then the job, so the job hash is final when inspected. */
 const waitForState = (id: string, state: 'completed' | 'failed') =>
   waitFor(async () => ((await queue.getJobState(id)) === state ? queue.getJob(id) : null));
 
@@ -77,14 +74,14 @@ afterAll(async () => {
   await Promise.all([producerConn.quit(), workerConn.quit()]);
 });
 
-describe('BullMQ on real Redis', () => {
+describe('job queue on Redis', () => {
   it('adds, processes and retries a job, then exposes it for inspection', async () => {
     const job = await producer.add(FlakyJob, { ref: 'retry1', failTimes: 1 });
     expect(job.id).toBe('flaky_retry1');
 
     const finished = await waitForState('flaky_retry1', 'completed');
-    expect(finished.attemptsMade).toBe(2);
-    expect(finished.returnvalue).toEqual({ ok: true, attempts: 2 });
+    expect(finished!.attemptsMade).toBe(2);
+    expect(finished!.returnvalue).toEqual({ ok: true, attempts: 2 });
     const { logs } = await queue.getJobLogs('flaky_retry1');
     expect(logs).toEqual(['attempt 1', 'attempt 2']);
     expect((await queueCounts(queue)).completed).toBeGreaterThanOrEqual(1);
@@ -93,8 +90,8 @@ describe('BullMQ on real Redis', () => {
   it('stops after the bounded number of attempts and keeps the failure inspectable', async () => {
     await producer.add(FlakyJob, { ref: 'exhaust1', failTimes: 99 });
     const failed = await waitForState('flaky_exhaust1', 'failed');
-    expect(failed.attemptsMade).toBe(3);
-    expect(failed.failedReason).toBe('transient failure 3');
+    expect(failed!.attemptsMade).toBe(3);
+    expect(failed!.failedReason).toBe('transient failure 3');
     const failedIds = (await queue.getJobs(['failed'])).map((j) => j.id);
     expect(failedIds).toContain('flaky_exhaust1');
   });
@@ -102,9 +99,9 @@ describe('BullMQ on real Redis', () => {
   it('does not retry unrecoverable errors', async () => {
     await producer.add(PermanentJob, { ref: 'p1' });
     const failed = await waitForState('permanent_p1', 'failed');
-    expect(failed.failedReason).toBe('permanent failure');
-    expect(failed.attemptsMade).toBeLessThanOrEqual(1);
-    expect(failed.attemptsStarted).toBe(1);
+    expect(failed!.failedReason).toBe('permanent failure');
+    expect(failed!.attemptsMade).toBeLessThanOrEqual(1);
+    expect(failed!.attemptsStarted).toBe(1);
   });
 
   it('rejects invalid payloads before they reach Redis', async () => {
@@ -117,8 +114,8 @@ describe('BullMQ on real Redis', () => {
   it('fails payloads that bypassed the producer without retrying', async () => {
     await queue.add('flaky', { ref: 'x', failTimes: 'nope' }, { jobId: 'flaky_tampered', attempts: 5 });
     const failed = await waitForState('flaky_tampered', 'failed');
-    expect(failed.failedReason).toContain('Invalid payload');
-    expect(failed.attemptsStarted).toBe(1);
+    expect(failed!.failedReason).toContain('Invalid payload');
+    expect(failed!.attemptsStarted).toBe(1);
   });
 
   it('de-duplicates jobs with the same id', async () => {

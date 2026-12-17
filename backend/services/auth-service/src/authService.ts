@@ -1,10 +1,10 @@
 import { Types } from 'mongoose';
-import type { Redis } from 'ioredis';
 import {
   AppError,
   consumeRateLimit,
   markSessionsRevoked,
   type Logger,
+  type RedisClient,
 } from '@fitzen/backend-shared';
 import type { QueueProducer } from '@fitzen/backend-shared/queue';
 import type {
@@ -37,7 +37,7 @@ import { newRefreshToken, parseRefreshToken, signAccessToken, type TokenSettings
 export type AuthDeps = {
   config: AuthConfig;
   models: AuthModels;
-  redis: Redis;
+  redis: RedisClient;
   producer: QueueProducer;
   tokens: TokenSettings;
   logger: Logger;

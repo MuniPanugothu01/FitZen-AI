@@ -1,6 +1,5 @@
 import express from 'express';
 import type { Connection } from 'mongoose';
-import type { Redis } from 'ioredis';
 import {
   applySecurity,
   errorHandler,
@@ -12,6 +11,7 @@ import {
   requestLogger,
   requireInternalAuth,
   type Logger,
+  type RedisClient,
 } from '@fitzen/backend-shared';
 import { INTERNAL_AUDIENCE, type AiConfig } from './config';
 import { foodRoutes, planRoutes } from './routes';
@@ -23,7 +23,7 @@ export type AppDeps = {
   config: AiConfig;
   logger: Logger;
   conn: Connection;
-  redis: Redis;
+  redis: RedisClient;
   planService: PlanService;
   foodService: FoodService;
   foodPhotoService: FoodPhotoService;

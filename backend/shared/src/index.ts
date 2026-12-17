@@ -7,6 +7,7 @@ export * from './cache';
 export * from './internalAuth';
 export * from './mongo';
 export * from './redis';
+export type { RedisClient } from './redis';
 export * from './rateLimit';
 export * from './health';
 export * from './shutdown';

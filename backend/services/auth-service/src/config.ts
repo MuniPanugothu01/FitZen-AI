@@ -6,8 +6,8 @@ import {
   NodeEnvSchema,
   PortSchema,
   SecretSchema,
+  UpstashRedisEnvSchema,
   parseEnv,
-  validateRedisUrl,
 } from '@fitzen/backend-shared';
 
 const pem = (label: string) =>
@@ -26,8 +26,7 @@ const schema = z
     AUTH_WORKER_HEALTH_PORT: PortSchema.default(4011),
     AUTH_MONGO_URI: z.string().regex(/^mongodb(\+srv)?:\/\//, 'Must be a mongodb:// or mongodb+srv:// URI'),
     AUTH_MONGO_DB: z.string().regex(/^fitzen_auth(_[a-z0-9]+)?$/, 'Must be fitzen_auth or fitzen_auth_<suffix>').default('fitzen_auth'),
-    REDIS_URL: z.string().min(1),
-    REDIS_REQUIRE_TLS: BooleanStringSchema.default(false),
+    ...UpstashRedisEnvSchema,
     JWT_PRIVATE_KEY: pem('PRIVATE KEY'),
     JWT_PUBLIC_KEY: pem('PUBLIC KEY'),
     JWT_ISSUER: z.string().default('fitzen-auth'),
@@ -66,14 +65,6 @@ const schema = z
       if (env.ENABLE_DEV_MAILBOX) {
         ctx.addIssue({ code: 'custom', path: ['ENABLE_DEV_MAILBOX'], message: 'Not allowed in production' });
       }
-      if (!env.REDIS_REQUIRE_TLS) {
-        ctx.addIssue({ code: 'custom', path: ['REDIS_REQUIRE_TLS'], message: 'Must be true in production' });
-      }
-    }
-    try {
-      validateRedisUrl(env.REDIS_URL, { requireTls: env.REDIS_REQUIRE_TLS });
-    } catch (err) {
-      ctx.addIssue({ code: 'custom', path: ['REDIS_URL'], message: (err as Error).message });
     }
   });
 

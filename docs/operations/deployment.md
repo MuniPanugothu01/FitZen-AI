@@ -85,10 +85,10 @@ At minimum, scope settings this way (the service config schemas and
 
 | Service | Service-specific settings and secrets |
 | --- | --- |
-| Gateway | `GATEWAY_HOST/PORT`, four service URLs, `REDIS_URL`/`REDIS_REQUIRE_TLS`, `JWT_PUBLIC_KEY`, `INTERNAL_AUTH_SECRET`, production `CORS_ORIGINS` |
-| Auth API/worker | `AUTH_HOST/PORT` or `AUTH_WORKER_HEALTH_PORT`, `AUTH_MONGO_URI/DB`, `REDIS_URL`/TLS, JWT private/public keys, `INTERNAL_AUTH_SECRET`, `OTP_HASH_SECRET`, SMTP settings |
-| Profile | `PROFILE_HOST/PORT`, `PROFILE_MONGO_URI/DB`, `INTERNAL_AUTH_SECRET`, `PROFILE_FIELD_ENCRYPTION_KEY`; `AI_CONTEXT_SECRET` and Redis when plan enqueue is enabled |
-| AI API/worker | `AI_HOST/PORT` or `AI_WORKER_HEALTH_PORT`, `AI_MONGO_URI/DB`, `REDIS_URL`/TLS, `INTERNAL_AUTH_SECRET`, `AI_CONTEXT_SECRET`, `PROFILE_SERVICE_URL`; optional provider keys only when enabling that provider |
+| Gateway | `GATEWAY_HOST/PORT`, four service URLs, `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`, `JWT_PUBLIC_KEY`, `INTERNAL_AUTH_SECRET`, production `CORS_ORIGINS` |
+| Auth API/worker | `AUTH_HOST/PORT` or `AUTH_WORKER_HEALTH_PORT`, `AUTH_MONGO_URI/DB`, Upstash REST credentials, JWT private/public keys, `INTERNAL_AUTH_SECRET`, `OTP_HASH_SECRET`, SMTP settings |
+| Profile | `PROFILE_HOST/PORT`, `PROFILE_MONGO_URI/DB`, `INTERNAL_AUTH_SECRET`, `PROFILE_FIELD_ENCRYPTION_KEY`; `AI_CONTEXT_SECRET` and Upstash when plan enqueue is enabled |
+| AI API/worker | `AI_HOST/PORT` or `AI_WORKER_HEALTH_PORT`, `AI_MONGO_URI/DB`, Upstash REST credentials, `INTERNAL_AUTH_SECRET`, `AI_CONTEXT_SECRET`, `PROFILE_SERVICE_URL`; optional provider keys only when enabling that provider |
 | Social | `SOCIAL_HOST/PORT`, `SOCIAL_MONGO_URI/DB`, `INTERNAL_AUTH_SECRET` |
 | Nutrition | `NUTRITION_HOST/PORT`, `NUTRITION_MONGO_URI/DB`, `INTERNAL_AUTH_SECRET` |
 

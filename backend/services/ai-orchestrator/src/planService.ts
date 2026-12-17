@@ -1,4 +1,3 @@
-import type { Redis } from 'ioredis';
 import {
   planImagePath,
   planJobId,
@@ -7,7 +6,7 @@ import {
   type PlanImageStatus,
   type PlanStatusResponse,
 } from '@fitzen/contracts';
-import { AppError, type Logger } from '@fitzen/backend-shared';
+import { AppError, type Logger, type RedisClient } from '@fitzen/backend-shared';
 import type { QueueProducer } from '@fitzen/backend-shared/queue';
 import { ContextError, type ContextClient } from './contextClient';
 import { planGenerationJob } from './jobs';
@@ -22,7 +21,7 @@ const REGENERATE_LOCK_MS = 10_000;
 export type PlanServiceDeps = {
   models: AiModels;
   producer: QueueProducer;
-  redis: Redis;
+  redis: RedisClient;
   contextClient: ContextClient;
   provider: ProviderName | null;
   maxRegenerationsPerDay: number;

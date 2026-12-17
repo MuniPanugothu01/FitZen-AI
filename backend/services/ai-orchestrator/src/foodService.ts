@@ -8,7 +8,7 @@ import {
   type FoodItem,
   type FoodSuggestResponse,
 } from '@fitzen/contracts';
-import type { Redis } from 'ioredis';
+import type { RedisClient } from '@fitzen/backend-shared';
 import { AppError, NO_CACHE, consumeRateLimit, parseWith, type Cache, type Logger } from '@fitzen/backend-shared';
 import type { TokenBudget } from './budget';
 import { ContextError, type ContextClient } from './contextClient';
@@ -41,7 +41,7 @@ export function reconcile<T extends Numbers>(item: T): T {
 }
 
 export function createFoodService(deps: {
-  redis: Redis;
+  redis: RedisClient;
   provider: LlmProvider | null;
   budget: TokenBudget;
   contextClient: ContextClient;

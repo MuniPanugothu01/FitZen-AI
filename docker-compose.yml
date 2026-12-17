@@ -3,9 +3,10 @@
 #   1. cd backend; npm run keys:generate      # creates backend/.env (gitignored)
 #   2. docker compose up --build              # from the repository root
 #
-# Only the gateway is published (port 8080). MongoDB, Redis and the internal
-# services are reachable only on the private compose network.
-# Data persists in named volumes; `docker compose down -v` deletes it.
+# Only the gateway is published (port 8080). Internal services are reachable
+# only on the private compose network. MongoDB and Redis come from backend/.env
+# (Atlas + Upstash REST).
+# Compose no longer starts local MongoDB or Redis.
 
 name: fitzen
 
@@ -15,13 +16,6 @@ x-backend-env: &backend-env
       required: true
   environment: &backend-overrides
     NODE_ENV: development
-    AUTH_MONGO_URI: mongodb://mongo:27017
-    PROFILE_MONGO_URI: mongodb://mongo:27017
-    AI_MONGO_URI: mongodb://mongo:27017
-    SOCIAL_MONGO_URI: mongodb://mongo:27017
-    NUTRITION_MONGO_URI: mongodb://mongo:27017
-    REDIS_URL: redis://redis:6379
-    REDIS_REQUIRE_TLS: "false"
     AUTH_HOST: 0.0.0.0
     PROFILE_HOST: 0.0.0.0
     AI_HOST: 0.0.0.0
@@ -35,29 +29,6 @@ x-backend-env: &backend-env
     NUTRITION_SERVICE_URL: http://nutrition:4005
 
 services:
-  mongo:
-    image: mongo:8.0
-    restart: unless-stopped
-    volumes:
-      - mongo-data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  redis:
-    image: redis:7.4-alpine
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--save", "60 1"]
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 10
-
   auth:
     build:
       context: .
@@ -65,9 +36,6 @@ services:
     image: fitzen/auth-service:dev
     restart: unless-stopped
     <<: *backend-env
-    depends_on:
-      mongo: { condition: service_healthy }
-      redis: { condition: service_healthy }
 
   auth-worker:
     image: fitzen/auth-service:dev
@@ -84,8 +52,6 @@ services:
       retries: 3
     depends_on:
       auth: { condition: service_started }
-      mongo: { condition: service_healthy }
-      redis: { condition: service_healthy }
 
   profile:
     build:
@@ -94,9 +60,6 @@ services:
     image: fitzen/profile-service:dev
     restart: unless-stopped
     <<: *backend-env
-    depends_on:
-      mongo: { condition: service_healthy }
-      redis: { condition: service_healthy }
 
   ai:
     build:
@@ -105,9 +68,6 @@ services:
     image: fitzen/ai-orchestrator:dev
     restart: unless-stopped
     <<: *backend-env
-    depends_on:
-      mongo: { condition: service_healthy }
-      redis: { condition: service_healthy }
 
   ai-worker:
     image: fitzen/ai-orchestrator:dev
@@ -120,8 +80,7 @@ services:
       HEALTHCHECK_PORT: "4013"
     depends_on:
       ai: { condition: service_started }
-      profile: { condition: service_healthy }
-      redis: { condition: service_healthy }
+      profile: { condition: service_started }
 
   social:
     build:
@@ -130,8 +89,6 @@ services:
     image: fitzen/social-service:dev
     restart: unless-stopped
     <<: *backend-env
-    depends_on:
-      mongo: { condition: service_healthy }
 
   nutrition:
     build:
@@ -140,8 +97,6 @@ services:
     image: fitzen/nutrition-service:dev
     restart: unless-stopped
     <<: *backend-env
-    depends_on:
-      mongo: { condition: service_healthy }
 
   gateway:
     build:
@@ -153,13 +108,8 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      redis: { condition: service_healthy }
-      auth: { condition: service_healthy }
-      profile: { condition: service_healthy }
+      auth: { condition: service_started }
+      profile: { condition: service_started }
       ai: { condition: service_started }
       social: { condition: service_started }
       nutrition: { condition: service_started }
-
-volumes:
-  mongo-data:
-  redis-data:

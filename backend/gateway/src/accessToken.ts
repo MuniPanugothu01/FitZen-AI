@@ -1,6 +1,6 @@
 import { errors, importSPKI, jwtVerify, type CryptoKey } from 'jose';
 import type { RequestHandler } from 'express';
-import type { Redis } from 'ioredis';
+import type { RedisClient } from '@fitzen/backend-shared';
 import { AccessTokenClaimsSchema } from '@fitzen/contracts';
 import { AppError, getContext, isSessionRevoked, type Logger } from '@fitzen/backend-shared';
 
@@ -19,7 +19,7 @@ export async function createVerifier(publicPem: string, issuer: string, audience
  * audience, then checks the session revocation list. Revocation lookups fail
  * closed: without Redis the gateway cannot tell whether a session was revoked.
  */
-export function requireAccessToken(verifier: AccessTokenVerifier, redis: Redis, logger: Logger): RequestHandler {
+export function requireAccessToken(verifier: AccessTokenVerifier, redis: RedisClient, logger: Logger): RequestHandler {
   return async (req, res, next) => {
     const header = req.header('authorization') ?? '';
     const match = /^Bearer ([A-Za-z0-9._-]{20,4096})$/.exec(header);

@@ -30,7 +30,7 @@ import { createPlanProcessor } from '../services/ai-orchestrator/src/planProcess
 import { createPlanService } from '../services/ai-orchestrator/src/planService';
 import { MockProvider } from '../services/ai-orchestrator/src/providers';
 import { validPayload } from '../../packages/contracts/test/fixtures';
-import { captureLogger, testEncryptionKey, testSecret, uniqueSuffix, waitFor } from '../test-support/helpers';
+import { captureLogger, TEST_UPSTASH_ENV, testEncryptionKey, testSecret, uniqueSuffix, waitFor } from '../test-support/helpers';
 
 let auth: AuthHarness;
 let gatewayUrl = '';
@@ -51,8 +51,6 @@ beforeAll(async () => {
   const authUrl = await listen(auth.app);
   const suffix = uniqueSuffix();
   const contextSecret = testSecret();
-  const redisUrl = inject('redisUrl');
-
   const profileLogs = captureLogger('profile-e2e');
   const profileConfig = loadProfileConfig({
     NODE_ENV: 'test',
@@ -62,7 +60,7 @@ beforeAll(async () => {
     PROFILE_FIELD_ENCRYPTION_KEY: testEncryptionKey(),
     AI_CONTEXT_SECRET: contextSecret,
     AI_PLAN_ENQUEUE_ENABLED: 'true',
-    REDIS_URL: redisUrl,
+    ...TEST_UPSTASH_ENV,
   } as NodeJS.ProcessEnv);
   const profileConn = await connectMongo({ uri: profileConfig.PROFILE_MONGO_URI, dbName: profileConfig.PROFILE_MONGO_DB, appName: 'p', logger: profileLogs.logger });
   const profileModels = registerProfileModels(profileConn);
@@ -70,7 +68,7 @@ beforeAll(async () => {
   const profileUrl = await listen(
     createProfileApp({ config: profileConfig, logger: profileLogs.logger, conn: profileConn, models: profileModels, isShuttingDown: () => false }),
   );
-  const relayRedis = createRedis(redisUrl, { role: 'command', logger: profileLogs.logger, name: 'relay-e2e' });
+  const relayRedis = createRedis(TEST_UPSTASH_ENV, { logger: profileLogs.logger, name: 'relay-e2e' });
   const relayProducer = new QueueProducer(AI_PLAN_QUEUE, relayRedis, profileLogs.logger);
   const relay = startPlanRequestRelay({ models: profileModels, producer: relayProducer, logger: profileLogs.logger, intervalMs: 200 });
 
@@ -79,7 +77,7 @@ beforeAll(async () => {
     NODE_ENV: 'test',
     AI_MONGO_URI: inject('mongoUri'),
     AI_MONGO_DB: `fitzen_ai_${suffix}`,
-    REDIS_URL: redisUrl,
+    ...TEST_UPSTASH_ENV,
     INTERNAL_AUTH_SECRET: auth.config.INTERNAL_AUTH_SECRET,
     AI_CONTEXT_SECRET: contextSecret,
     PROFILE_SERVICE_URL: profileUrl,
@@ -87,8 +85,8 @@ beforeAll(async () => {
   const aiConn = await connectMongo({ uri: aiConfig.AI_MONGO_URI, dbName: aiConfig.AI_MONGO_DB, appName: 'ai', logger: aiLogs.logger });
   const aiModels = registerAiModels(aiConn);
   await Promise.all(Object.values(aiModels).map((m) => m.init()));
-  const aiRedis = createRedis(redisUrl, { role: 'command', logger: aiLogs.logger, name: 'ai-e2e' });
-  const aiWorkerRedis = createRedis(redisUrl, { role: 'worker', logger: aiLogs.logger, name: 'ai-worker-e2e' });
+  const aiRedis = createRedis(TEST_UPSTASH_ENV, { logger: aiLogs.logger, name: 'ai-e2e' });
+  const aiWorkerRedis = createRedis(TEST_UPSTASH_ENV, { logger: aiLogs.logger, name: 'ai-worker-e2e' });
   const aiProducer = new QueueProducer(AI_PLAN_QUEUE, aiRedis, aiLogs.logger);
   const contextClient = createContextClient({ baseUrl: profileUrl, secret: contextSecret, timeoutMs: 4_000 });
   const provider = new MockProvider();
@@ -146,7 +144,7 @@ beforeAll(async () => {
   const gatewayLogs = captureLogger('gateway-e2e');
   const gatewayConfig = loadGatewayConfig({
     NODE_ENV: 'test',
-    REDIS_URL: redisUrl,
+    ...TEST_UPSTASH_ENV,
     JWT_PUBLIC_KEY: auth.config.JWT_PUBLIC_KEY,
     INTERNAL_AUTH_SECRET: auth.config.INTERNAL_AUTH_SECRET,
     AUTH_SERVICE_URL: authUrl,
@@ -154,7 +152,7 @@ beforeAll(async () => {
     AI_ORCHESTRATOR_URL: aiUrl,
     ENABLE_DEV_ROUTES: 'true',
   } as NodeJS.ProcessEnv);
-  const gatewayRedis = createRedis(gatewayConfig.REDIS_URL, { role: 'command', logger: gatewayLogs.logger, name: 'gateway-e2e' });
+  const gatewayRedis = createRedis(gatewayConfig, { logger: gatewayLogs.logger, name: 'gateway-e2e' });
   cleanup.push(() => gatewayRedis.quit());
   const verifier = await createVerifier(gatewayConfig.JWT_PUBLIC_KEY, gatewayConfig.JWT_ISSUER, gatewayConfig.JWT_AUDIENCE);
   gatewayUrl = await listen(

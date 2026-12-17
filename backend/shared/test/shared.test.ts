@@ -2,36 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { Writable } from 'node:stream';
 import { z } from 'zod';
 import {
-  ConfigError,
   CorsOriginsSchema,
   createLogger,
   parseEnv,
   SecretSchema,
   signInternalToken,
-  validateRedisUrl,
   verifyInternalToken,
 } from '../src';
-
-describe('validateRedisUrl', () => {
-  it('accepts local and TLS URLs', () => {
-    expect(validateRedisUrl('redis://127.0.0.1:6379').hostname).toBe('127.0.0.1');
-    expect(validateRedisUrl('rediss://default:pw@example.upstash.io:6379').protocol).toBe('rediss:');
-  });
-
-  it('rejects the Upstash REST endpoint', () => {
-    expect(() => validateRedisUrl('https://example.upstash.io')).toThrow(/REST/);
-  });
-
-  it('requires TLS for Upstash and when configured', () => {
-    expect(() => validateRedisUrl('redis://default:pw@example.upstash.io:6379')).toThrow(/TLS/);
-    expect(() => validateRedisUrl('redis://10.0.0.5:6379', { requireTls: true })).toThrow(/TLS/);
-  });
-
-  it('rejects other schemes', () => {
-    expect(() => validateRedisUrl('mongodb://x')).toThrow(ConfigError);
-    expect(() => validateRedisUrl('not a url')).toThrow(ConfigError);
-  });
-});
 
 describe('parseEnv', () => {
   it('lists variable names but never values', () => {

@@ -32,14 +32,13 @@ async function main() {
   const conn = await connectMongo({ uri: config.AI_MONGO_URI, dbName: config.AI_MONGO_DB, appName: 'fitzen-ai-worker', logger });
   const models = registerModels(conn);
   await Promise.all(Object.values(models).map((m) => m.init()));
-  const redis = createRedis(config.REDIS_URL, { role: 'worker', logger, name: 'ai-worker', requireTls: config.REDIS_REQUIRE_TLS });
+  const redis = createRedis(config, { logger, name: 'ai-worker' });
 
   const provider = createProvider(config, logger);
   const live = provider?.name === 'groq';
   const imageProvider = createImageProvider(config, logger);
   const imageLive = imageProvider !== null && imageProvider.name !== 'mock';
-  // Separate command connection: BullMQ workers block on their own connection.
-  const producerRedis = createRedis(config.REDIS_URL, { role: 'command', logger, name: 'ai-worker-producer', requireTls: config.REDIS_REQUIRE_TLS });
+  const producerRedis = createRedis(config, { logger, name: 'ai-worker-producer' });
   const producer = new QueueProducer(AI_PLAN_QUEUE, producerRedis, logger);
   const processImagesJob = createImageProcessor({
     models,

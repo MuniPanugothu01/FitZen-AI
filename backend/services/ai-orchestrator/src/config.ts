@@ -6,9 +6,8 @@ import {
   NodeEnvSchema,
   PortSchema,
   SecretSchema,
-  UpstashCacheEnvSchema,
+  UpstashRedisEnvSchema,
   parseEnv,
-  validateRedisUrl,
 } from '@fitzen/backend-shared';
 
 const int = (min: number, max: number, fallback: number) => z.coerce.number().int().min(min).max(max).default(fallback);
@@ -26,8 +25,7 @@ const schema = z
       .string()
       .regex(/^fitzen_ai(_[a-z0-9]+)?$/, 'Must be fitzen_ai or fitzen_ai_<suffix>')
       .default('fitzen_ai'),
-    REDIS_URL: z.string().min(1),
-    REDIS_REQUIRE_TLS: BooleanStringSchema.default(false),
+    ...UpstashRedisEnvSchema,
     INTERNAL_AUTH_SECRET: SecretSchema,
     CORS_ORIGINS: CorsOriginsSchema,
     PROFILE_SERVICE_URL: z.url().default('http://127.0.0.1:4002'),
@@ -69,8 +67,6 @@ const schema = z
       .optional()
       .transform((value) => value?.trim() || undefined),
     TAVILY_BASE_URL: z.url().default('https://api.tavily.com'),
-    /** Optional Upstash REST cache; caches meal-photo search results (no user data). */
-    ...UpstashCacheEnvSchema,
     /** Optional comma-separated sites to take photos from (e.g. unsplash.com,pexels.com). Empty = whole web. */
     TAVILY_IMAGE_DOMAINS: z
       .string()
@@ -110,9 +106,6 @@ const schema = z
         ctx.addIssue({ code: 'custom', path: ['AI_LIVE_CALLS_ENABLED'], message: 'Must be true to use AI_PROVIDER=groq (paid calls)' });
       }
     }
-    if (Boolean(env.UPSTASH_REDIS_REST_URL) !== Boolean(env.UPSTASH_REDIS_REST_TOKEN)) {
-      ctx.addIssue({ code: 'custom', path: ['UPSTASH_REDIS_REST_TOKEN'], message: 'Set both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, or neither' });
-    }
     if (env.AI_IMAGE_PROVIDER === 'tavily') {
       if (!env.TAVILY_API_KEY || env.TAVILY_API_KEY.length < 20) {
         ctx.addIssue({ code: 'custom', path: ['TAVILY_API_KEY'], message: 'A valid key is required when AI_IMAGE_PROVIDER=tavily' });
@@ -136,14 +129,6 @@ const schema = z
       if (env.AI_IMAGE_PROVIDER === 'mock') {
         ctx.addIssue({ code: 'custom', path: ['AI_IMAGE_PROVIDER'], message: 'mock is not allowed in production' });
       }
-      if (!env.REDIS_REQUIRE_TLS) {
-        ctx.addIssue({ code: 'custom', path: ['REDIS_REQUIRE_TLS'], message: 'Must be true in production' });
-      }
-    }
-    try {
-      validateRedisUrl(env.REDIS_URL, { requireTls: env.REDIS_REQUIRE_TLS });
-    } catch (err) {
-      ctx.addIssue({ code: 'custom', path: ['REDIS_URL'], message: (err as Error).message });
     }
   });
 

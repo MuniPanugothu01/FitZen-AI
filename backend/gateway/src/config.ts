@@ -6,8 +6,8 @@ import {
   NodeEnvSchema,
   PortSchema,
   SecretSchema,
+  UpstashRedisEnvSchema,
   parseEnv,
-  validateRedisUrl,
 } from '@fitzen/backend-shared';
 
 const schema = z
@@ -22,8 +22,7 @@ const schema = z
     SOCIAL_SERVICE_URL: z.url().default('http://127.0.0.1:4004'),
     NUTRITION_SERVICE_URL: z.url().default('http://127.0.0.1:4005'),
     UPSTREAM_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(8_000),
-    REDIS_URL: z.string().min(1),
-    REDIS_REQUIRE_TLS: BooleanStringSchema.default(false),
+    ...UpstashRedisEnvSchema,
     JWT_PUBLIC_KEY: z
       .string()
       .min(1)
@@ -45,14 +44,6 @@ const schema = z
       if (env.ENABLE_DEV_ROUTES) {
         ctx.addIssue({ code: 'custom', path: ['ENABLE_DEV_ROUTES'], message: 'Not allowed in production' });
       }
-      if (!env.REDIS_REQUIRE_TLS) {
-        ctx.addIssue({ code: 'custom', path: ['REDIS_REQUIRE_TLS'], message: 'Must be true in production' });
-      }
-    }
-    try {
-      validateRedisUrl(env.REDIS_URL, { requireTls: env.REDIS_REQUIRE_TLS });
-    } catch (err) {
-      ctx.addIssue({ code: 'custom', path: ['REDIS_URL'], message: (err as Error).message });
     }
   });
 

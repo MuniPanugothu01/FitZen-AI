@@ -8,7 +8,7 @@ import { DevMailboxAdapter } from '../src/email';
 import { registerModels } from '../src/models';
 import { authJobHandlers } from '../src/processors';
 import { importTokenKeys } from '../src/tokens';
-import { captureLogger, testKeys, testSecret, uniqueSuffix } from '../../../test-support/helpers';
+import { captureLogger, TEST_UPSTASH_ENV, testKeys, testSecret, uniqueSuffix } from '../../../test-support/helpers';
 
 export async function createAuthHarness(overrides: Record<string, string> = {}) {
   const keys = testKeys();
@@ -18,7 +18,7 @@ export async function createAuthHarness(overrides: Record<string, string> = {}) 
     LOG_LEVEL: 'info',
     AUTH_MONGO_URI: inject('mongoUri'),
     AUTH_MONGO_DB: `fitzen_auth_${suffix}`,
-    REDIS_URL: inject('redisUrl'),
+    ...TEST_UPSTASH_ENV,
     JWT_PRIVATE_KEY: keys.privatePem,
     JWT_PUBLIC_KEY: keys.publicPem,
     INTERNAL_AUTH_SECRET: testSecret(),
@@ -34,9 +34,9 @@ export async function createAuthHarness(overrides: Record<string, string> = {}) 
   const models = registerModels(conn);
   await Promise.all(Object.values(models).map((m) => m.init()));
 
-  const redis = createRedis(config.REDIS_URL, { role: 'command', logger, name: 'auth-test' });
-  const queueRedis = createRedis(config.REDIS_URL, { role: 'worker', logger, name: 'auth-test-producer' });
-  const workerRedis = createRedis(config.REDIS_URL, { role: 'worker', logger, name: 'auth-test-worker' });
+  const redis = createRedis(config, { logger, name: 'auth-test' });
+  const queueRedis = createRedis(config, { logger, name: 'auth-test-producer' });
+  const workerRedis = createRedis(config, { logger, name: 'auth-test-worker' });
   await redis.flushdb();
 
   const producer = new QueueProducer(AUTH_QUEUE, queueRedis, logger);

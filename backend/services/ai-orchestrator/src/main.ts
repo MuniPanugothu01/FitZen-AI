@@ -30,7 +30,7 @@ async function main() {
   const conn = await connectMongo({ uri: config.AI_MONGO_URI, dbName: config.AI_MONGO_DB, appName: 'fitzen-ai-orchestrator', logger });
   const models = registerModels(conn);
   await Promise.all(Object.values(models).map((m) => m.init()));
-  const redis = createRedis(config.REDIS_URL, { role: 'command', logger, name: 'ai-orchestrator', requireTls: config.REDIS_REQUIRE_TLS });
+  const redis = createRedis(config, { logger, name: 'ai-orchestrator' });
   const producer = new QueueProducer(AI_PLAN_QUEUE, redis, logger);
 
   const contextClient = createContextClient({ baseUrl: config.PROFILE_SERVICE_URL, secret: config.AI_CONTEXT_SECRET, timeoutMs: config.CONTEXT_TIMEOUT_MS, logger });

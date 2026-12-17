@@ -359,7 +359,8 @@ describe('image provider config', () => {
   const base = {
     NODE_ENV: 'development',
     AI_MONGO_URI: 'mongodb://127.0.0.1:27017',
-    REDIS_URL: 'redis://127.0.0.1:6379',
+    UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
+    UPSTASH_REDIS_REST_TOKEN: 'test-upstash-token',
     INTERNAL_AUTH_SECRET: testSecret(),
     AI_CONTEXT_SECRET: testSecret(),
   };
@@ -396,7 +397,7 @@ describe('image provider config', () => {
 
   it('refuses the mock image provider in production', () => {
     expect(() =>
-      loadConfig({ ...base, NODE_ENV: 'production', AI_PROVIDER: 'disabled', AI_IMAGE_PROVIDER: 'mock', REDIS_REQUIRE_TLS: 'true', REDIS_URL: 'rediss://example.test:6380' } as NodeJS.ProcessEnv),
+      loadConfig({ ...base, NODE_ENV: 'production', AI_PROVIDER: 'disabled', AI_IMAGE_PROVIDER: 'mock' } as NodeJS.ProcessEnv),
     ).toThrow(/AI_IMAGE_PROVIDER/);
   });
 });

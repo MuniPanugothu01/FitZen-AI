@@ -9,12 +9,7 @@ const logging = createServiceLogger('gateway', config.LOG_LEVEL);
 const { logger } = logging;
 
 async function main() {
-  const redis = createRedis(config.REDIS_URL, {
-    role: 'command',
-    logger,
-    name: 'gateway',
-    requireTls: config.REDIS_REQUIRE_TLS,
-  });
+  const redis = createRedis(config, { logger, name: 'gateway' });
   const verifier = await createVerifier(config.JWT_PUBLIC_KEY, config.JWT_ISSUER, config.JWT_AUDIENCE);
 
   let server: Server | undefined;

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import type { Server } from 'node:http';
@@ -14,7 +14,7 @@ import {
 import { createGatewayApp } from '../src/app';
 import { createVerifier } from '../src/accessToken';
 import { loadConfig } from '../src/config';
-import { captureLogger, resetRateLimits, testKeys, testSecret } from '../../test-support/helpers';
+import { captureLogger, resetRateLimits, TEST_UPSTASH_ENV, testKeys, testSecret } from '../../test-support/helpers';
 
 type Seen = { method: string; path: string; headers: Record<string, string | string[] | undefined>; body: unknown };
 
@@ -22,7 +22,7 @@ const keys = testKeys();
 const otherKeys = testKeys();
 const secret = testSecret();
 const { logger } = captureLogger('gateway-test');
-const redis = createRedis(inject('redisUrl'), { role: 'command', logger, name: 'gateway-test' });
+const redis = createRedis(TEST_UPSTASH_ENV, { logger, name: 'gateway-test' });
 
 /** PNG signature plus bytes that are invalid UTF-8, so a text round-trip would corrupt them. */
 const IMAGE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0xc3]);
@@ -88,7 +88,7 @@ beforeAll(async () => {
     SOCIAL_SERVICE_URL: socialUrl,
     NUTRITION_SERVICE_URL: nutritionUrl,
     NODE_ENV: 'test',
-    REDIS_URL: inject('redisUrl'),
+    ...TEST_UPSTASH_ENV,
     JWT_PUBLIC_KEY: keys.publicPem,
     INTERNAL_AUTH_SECRET: secret,
     AUTH_SERVICE_URL: authUrl,
@@ -354,7 +354,7 @@ describe('request ids, limits and failures', () => {
   it('returns 502 when a service is down', async () => {
     const config = loadConfig({
       NODE_ENV: 'test',
-      REDIS_URL: inject('redisUrl'),
+      ...TEST_UPSTASH_ENV,
       JWT_PUBLIC_KEY: keys.publicPem,
       INTERNAL_AUTH_SECRET: secret,
       AUTH_SERVICE_URL: 'http://127.0.0.1:1',

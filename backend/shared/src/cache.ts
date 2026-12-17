@@ -23,10 +23,25 @@ const optional = z
   .optional()
   .transform((value) => value?.trim().replace(/^"|"$/g, '') || undefined);
 
+const stripQuotes = (value: string | undefined) => value?.trim().replace(/^"|"$/g, '') || undefined;
+
 /** Env fields for the Upstash REST cache. Both unset = cache off. */
 export const UpstashCacheEnvSchema = {
   UPSTASH_REDIS_REST_URL: optional.pipe(z.url({ protocol: /^https$/ }).optional()),
   UPSTASH_REDIS_REST_TOKEN: optional,
+};
+
+/** Required Upstash REST credentials for rate limits, sessions and queues. */
+export const UpstashRedisEnvSchema = {
+  UPSTASH_REDIS_REST_URL: z
+    .string()
+    .min(1)
+    .transform((value) => stripQuotes(value) ?? '')
+    .pipe(z.url({ protocol: /^https$/ })),
+  UPSTASH_REDIS_REST_TOKEN: z
+    .string()
+    .min(1)
+    .transform((value) => stripQuotes(value) ?? ''),
 };
 
 export type UpstashCacheOptions = {

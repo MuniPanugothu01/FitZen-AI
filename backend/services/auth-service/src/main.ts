@@ -28,18 +28,8 @@ async function main() {
   const models = registerModels(conn);
   await Promise.all(Object.values(models).map((m) => m.init()));
 
-  const redis = createRedis(config.REDIS_URL, {
-    role: 'command',
-    logger,
-    name: 'auth-service',
-    requireTls: config.REDIS_REQUIRE_TLS,
-  });
-  const queueRedis = createRedis(config.REDIS_URL, {
-    role: 'worker',
-    logger,
-    name: 'auth-service-producer',
-    requireTls: config.REDIS_REQUIRE_TLS,
-  });
+  const redis = createRedis(config, { logger, name: 'auth-service' });
+  const queueRedis = createRedis(config, { logger, name: 'auth-service-producer' });
   const producer = new QueueProducer(AUTH_QUEUE, queueRedis, logger);
   const keys = await importTokenKeys(config.JWT_PRIVATE_KEY, config.JWT_PUBLIC_KEY);
   await getDummyHash();

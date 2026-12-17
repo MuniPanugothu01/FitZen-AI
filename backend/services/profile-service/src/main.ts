@@ -38,13 +38,8 @@ async function main() {
   let relay: { stop: () => Promise<void> } | undefined;
   let producer: QueueProducer | undefined;
   let redis: ReturnType<typeof createRedis> | undefined;
-  if (config.AI_PLAN_ENQUEUE_ENABLED && config.REDIS_URL) {
-    redis = createRedis(config.REDIS_URL, {
-      role: 'command',
-      logger,
-      name: 'profile-plan-relay',
-      requireTls: config.REDIS_REQUIRE_TLS,
-    });
+  if (config.AI_PLAN_ENQUEUE_ENABLED && config.UPSTASH_REDIS_REST_URL && config.UPSTASH_REDIS_REST_TOKEN) {
+    redis = createRedis(config, { logger, name: 'profile-plan-relay' });
     producer = new QueueProducer(AI_PLAN_QUEUE, redis, logger);
     relay = startPlanRequestRelay({ models, producer, logger, intervalMs: config.PLAN_RELAY_INTERVAL_MS });
   }

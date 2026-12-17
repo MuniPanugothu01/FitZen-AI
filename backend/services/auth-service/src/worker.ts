@@ -29,12 +29,7 @@ async function main() {
     logger,
   });
   const models = registerModels(conn);
-  const redis = createRedis(config.REDIS_URL, {
-    role: 'worker',
-    logger,
-    name: 'auth-worker',
-    requireTls: config.REDIS_REQUIRE_TLS,
-  });
+  const redis = createRedis(config, { logger, name: 'auth-worker' });
 
   let email: EmailAdapter;
   if (config.EMAIL_PROVIDER === 'smtp') {

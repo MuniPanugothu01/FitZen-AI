@@ -8,10 +8,10 @@ All commands are PowerShell, run from the repository root unless stated otherwis
 | --- | --- | --- | --- |
 | API gateway | `npm run dev:gateway --prefix backend` | 8080 | Public (the only port the app uses) |
 | auth-service | `npm run dev:auth --prefix backend` | 4001 | Loopback / private network only |
-| auth worker (BullMQ) | `npm run dev:auth-worker --prefix backend` | 4011 (health only) | Loopback only |
+| auth worker | `npm run dev:auth-worker --prefix backend` | 4011 (health only) | Loopback only |
 | profile-service | `npm run dev:profile --prefix backend` | 4002 | Loopback / private network only |
-| MongoDB | `npm run infra:local --prefix backend` or Docker | 27017 | Loopback only |
-| Redis | `npm run infra:local --prefix backend` or Docker | 6379 | Loopback only |
+| MongoDB | `npm run infra:local --prefix backend` (local) or Atlas `mongodb+srv://` URIs | 27017 / Atlas | Loopback or Atlas |
+| Redis | Upstash REST (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`) | HTTPS | Upstash |
 
 Databases: `fitzen_auth` (auth-service only) and `fitzen_profiles` (profile-service only). No service reads another service's database.
 
@@ -28,42 +28,35 @@ npm run keys:generate    # writes backend/.env with fresh dev secrets (gitignore
 ## Option A — Docker Compose (recommended once Docker Desktop is installed)
 
 ```powershell
-docker compose up --build          # mongo, redis, auth, auth-worker, profile, gateway
+docker compose up --build          # auth, auth-worker, profile, gateway, AI, social, nutrition
 docker compose ps                  # health status of every container
 docker compose logs -f auth-worker
-docker compose down                # stop (data kept in volumes)
-docker compose down -v             # stop and delete local data
+docker compose down                # stop
 ```
 
-Only the gateway publishes a port (`8080`). Mongo, Redis and the internal services are not reachable from the host or the LAN.
+Only the gateway publishes a port (`8080`). Internal services are not reachable from the host or the LAN. MongoDB and Redis come from `backend/.env` (Atlas + Upstash REST).
 
 > Status: the Compose file and Dockerfiles are written but have **not been run** on this machine yet, because Docker is not installed. Re-verify with the commands above after installing Docker Desktop.
 
 ## Option B — Local without Docker (verified on Windows)
 
-1. Redis for Windows: place a Redis ≥ 6.2 build (verified with 8.12.2) in `backend/.tools/redis/` so that `backend/.tools/redis/redis-server.exe` exists. The folder is gitignored.
-2. MongoDB: if a MongoDB service already listens on `127.0.0.1:27017` it is used as-is (only the `fitzen_auth` and `fitzen_profiles` databases are created). Otherwise `infra:local` starts a `mongod` from `mongodb-memory-server` with persistent data in `backend/.data/mongo`.
+1. Redis: set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in `backend/.env`. No local Redis process is started.
+2. MongoDB: if a MongoDB service already listens on `127.0.0.1:27017` it is used as-is. Otherwise `infra:local` starts a `mongod` from `mongodb-memory-server` with persistent data in `backend/.data/mongo`. If every `*_MONGO_URI` is a remote Atlas URI, local MongoDB is not started.
 
 Open one terminal per process:
 
 ```powershell
 cd backend
-npm run infra:local       # terminal 1: Mongo + Redis (Ctrl+C stops both)
+npm run infra:local       # terminal 1: local Mongo only when URIs are loopback (Ctrl+C stops it)
 npm run dev:auth          # terminal 2
 npm run dev:auth-worker   # terminal 3
 npm run dev:profile       # terminal 4
 npm run dev:gateway       # terminal 5
 ```
 
-If the local Redis binary is missing or a configured Redis endpoint is
-unreachable, `npm run dev:all` continues starting the backend processes after
-MongoDB is available. The gateway and APIs expose their liveness routes, but
-Redis-backed rate limits, session revocation, and BullMQ work remain unavailable
-until Redis reconnects; `/health/ready` reports that dependency as unhealthy.
-This degraded mode is for process startup, not a fully functional production
-setup. On AWS, configure a reachable Redis TCP/TLS endpoint in `backend/.env`
-(`REDIS_URL=rediss://...`) rather than relying on the local `.tools/redis`
-binary.
+`npm run dev:all` exits if Upstash REST credentials are missing. Rate limits,
+session revocation, and queues use Upstash over HTTPS; `/health/ready` reports
+that dependency as unhealthy when the REST ping fails.
 
 Check health:
 
@@ -97,26 +90,22 @@ The response always says `"delivered": false`. The mobile app never receives cod
 ```powershell
 cd backend
 npm test             # shared, gateway, auth, profile, e2e, contracts
-npm run queue:proof  # BullMQ add / process / retry / inspect proof only
+npm run queue:proof  # queue add / process / retry / inspect proof only
 npm run queue:inspect  # counts and recent jobs on the live auth-jobs queue
 ```
 
-Tests start their own throwaway MongoDB (mongodb-memory-server) and a private Redis process on a random port, so they never touch development data. Set `REDIS_TEST_URL` to use an existing test Redis instead.
+Tests start their own throwaway MongoDB (mongodb-memory-server) and an in-process Redis store, so they never touch development data or the live Upstash database.
 
-## Switching to Upstash Redis (deployment)
+## Upstash Redis
 
-BullMQ needs a TCP connection. The Upstash **REST** URL and token (`https://…upstash.io` / `UPSTASH_REDIS_REST_TOKEN`) do not work and are rejected at startup.
+Set in `backend/.env` (never commit real values):
 
-1. In the Upstash console open the database, then **Connect → ioredis / TCP**. Copy the `rediss://default:<password>@<name>.upstash.io:6379` URL.
-2. Set, in the deployment secret store (never in git):
-   ```
-   REDIS_URL=rediss://default:<password>@<name>.upstash.io:6379
-   REDIS_REQUIRE_TLS=true
-   ```
-3. Use separate Upstash databases for development and production.
-4. BullMQ workers poll Redis continuously; check that the Upstash plan's command quota fits the worker count before deploying. Do not claim durability until persistence/backup settings for the chosen plan are confirmed.
+```
+UPSTASH_REDIS_REST_URL=https://<name>.upstash.io
+UPSTASH_REDIS_REST_TOKEN=<token>
+```
 
-Startup validation rejects `http(s)://` URLs, rejects `redis://` for `*.upstash.io`, and (in production) requires `REDIS_REQUIRE_TLS=true`.
+Startup requires an `https://` REST URL. Use separate Upstash databases for development and production. Workers poll over REST; keep the idle poll interval in mind for command quota.
 
 ## Switching to MongoDB Atlas (deployment)
 

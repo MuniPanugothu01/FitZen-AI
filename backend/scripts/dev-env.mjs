@@ -16,23 +16,6 @@ export function readBackendEnvValue(root, name) {
   return value;
 }
 
-export function getRedisEndpoint(root) {
-  const raw = readBackendEnvValue(root, 'REDIS_URL');
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== 'redis:' && url.protocol !== 'rediss:') return null;
-    const host = url.hostname.replace(/^\[|\]$/g, '');
-    return {
-      host,
-      port: Number(url.port) || 6379,
-      isLoopback: host === 'localhost' || host === '127.0.0.1' || host === '::1',
-    };
-  } catch {
-    return null;
-  }
-}
-
 const MONGO_VARIABLES = [
   'AUTH_MONGO_URI',
   'PROFILE_MONGO_URI',
@@ -56,4 +39,16 @@ export function getMongoEndpoints(root) {
   });
   if (configured.length) return configured;
   return [{ name: 'default', host: '127.0.0.1', port: 27017, isLoopback: true }];
+}
+
+export function getUpstashHost(root) {
+  const raw = readBackendEnvValue(root, 'UPSTASH_REDIS_REST_URL');
+  const token = readBackendEnvValue(root, 'UPSTASH_REDIS_REST_TOKEN');
+  if (!raw || !token) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' ? url.host : null;
+  } catch {
+    return null;
+  }
 }

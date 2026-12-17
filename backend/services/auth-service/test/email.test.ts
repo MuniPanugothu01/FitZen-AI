@@ -80,7 +80,8 @@ describe('email config', () => {
   it('requires SMTP settings when EMAIL_PROVIDER=smtp', () => {
     const base = {
       AUTH_MONGO_URI: 'mongodb://127.0.0.1:27017',
-      REDIS_URL: 'redis://127.0.0.1:6379',
+      UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
+      UPSTASH_REDIS_REST_TOKEN: 'test-upstash-token',
       JWT_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----',
       JWT_PUBLIC_KEY: '-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----',
       INTERNAL_AUTH_SECRET: 'a'.repeat(48),

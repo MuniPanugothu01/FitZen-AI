@@ -138,7 +138,8 @@ describe('provider configuration gates', () => {
   const base = {
     NODE_ENV: 'test',
     AI_MONGO_URI: 'mongodb://127.0.0.1:27017',
-    REDIS_URL: 'redis://127.0.0.1:6379',
+    UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
+    UPSTASH_REDIS_REST_TOKEN: 'test-upstash-token',
     INTERNAL_AUTH_SECRET: 'a'.repeat(40),
     AI_CONTEXT_SECRET: 'b'.repeat(40),
   };
@@ -166,7 +167,7 @@ describe('provider configuration gates', () => {
   });
 
   it('refuses mock in production, a shared context secret, and returns null when disabled', () => {
-    expect(() => loadConfig({ ...base, NODE_ENV: 'production', REDIS_REQUIRE_TLS: 'true', REDIS_URL: 'rediss://h:6379' } as NodeJS.ProcessEnv)).toThrow(
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production' } as NodeJS.ProcessEnv)).toThrow(
       /mock is not allowed/,
     );
     expect(() => loadConfig({ ...base, AI_CONTEXT_SECRET: base.INTERNAL_AUTH_SECRET } as NodeJS.ProcessEnv)).toThrow(/Must differ/);
