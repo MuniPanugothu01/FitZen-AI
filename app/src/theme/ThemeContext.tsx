@@ -33,11 +33,11 @@ type Props = {
 };
 
 /**
- * App-wide light/dark theme. Defaults to dark; persists user choice when
- * AsyncStorage native module is available.
+ * App-wide light/dark theme. First launch is light; a later Settings change
+ * is persisted when AsyncStorage native module is available.
  */
 export function ThemeProvider({ children }: Props) {
-  const [mode, setModeState] = useState<ThemeMode>('dark');
+  const [mode, setModeState] = useState<ThemeMode>('light');
 
   useEffect(() => {
     let mounted = true;

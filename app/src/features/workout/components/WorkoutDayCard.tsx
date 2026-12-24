@@ -56,8 +56,8 @@ export function WorkoutDayCard({ item }: Props) {
       <Image
         key={isDark ? 'dark' : 'light'}
         source={image}
-        contentFit="cover"
-        contentPosition="right center"
+        contentFit={item.images.fit ?? 'cover'}
+        contentPosition={item.images.position ?? 'right center'}
         recyclingKey={`${item.id}-${isDark ? 'd' : 'l'}`}
         style={styles.image}
       />

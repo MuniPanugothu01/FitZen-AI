@@ -23,8 +23,8 @@ export type AdaptivePlanItem = {
 };
 
 const CHEST: WorkoutThemeImages = {
-  dark: require('@/assets/images/workout/day1-chest-v3.jpg'),
-  light: require('@/assets/images/workout/day1-chest-v3-lt.jpg'),
+  dark: require('@/assets/images/workout/day1-chest.jpg'),
+  light: require('@/assets/images/workout/day1-chest-lt.jpg'),
 };
 const RECOVERY: WorkoutThemeImages = {
   dark: require('@/assets/images/workout/day2-recovery.jpg'),
@@ -39,8 +39,9 @@ const LEGS: WorkoutThemeImages = {
   light: require('@/assets/images/workout/day4-legs-lt.jpg'),
 };
 const SHOULDERS: WorkoutThemeImages = {
-  dark: require('@/assets/images/workout/day5-shoulder-v3.jpg'),
-  light: require('@/assets/images/workout/day5-shoulder-v3-lt.jpg'),
+  dark: require('@/assets/images/workout/day5-shoulder-card.jpg'),
+  light: require('@/assets/images/workout/day5-shoulder-card-lt.jpg'),
+  fit: 'contain',
 };
 const CARDIO: WorkoutThemeImages = {
   dark: require('@/assets/images/workout/day6-cardio.jpg'),

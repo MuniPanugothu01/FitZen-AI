@@ -11,6 +11,8 @@ export type Trainer = {
   categories: TrainerCategory[];
   pricePerHour: number;
   image: number;
+  /** Dominant photo color used for the Explore Trainers header wash. */
+  tone: string;
 };
 
 export type NearbyTrainer = {
@@ -98,6 +100,7 @@ export const TRAINERS: Trainer[] = [
     categories: ['Yoga'],
     pricePerHour: 39,
     image: require('../../../../assets/images/coach/trainer-sofia.jpg'),
+    tone: '#8A5368',
   },
   {
     id: 'marcus',
@@ -109,6 +112,7 @@ export const TRAINERS: Trainer[] = [
     categories: ['Strength'],
     pricePerHour: 49,
     image: require('../../../../assets/images/coach/trainer-marcus.jpg'),
+    tone: '#2A2A2E',
   },
   {
     id: 'aisha',
@@ -120,6 +124,7 @@ export const TRAINERS: Trainer[] = [
     categories: ['HIIT'],
     pricePerHour: 35,
     image: require('../../../../assets/images/coach/trainer-aisha.jpg'),
+    tone: '#3A2416',
   },
   {
     id: 'david',
@@ -131,6 +136,7 @@ export const TRAINERS: Trainer[] = [
     categories: ['Boxing', 'HIIT'],
     pricePerHour: 45,
     image: require('../../../../assets/images/coach/trainer-david.jpg'),
+    tone: '#1B3348',
   },
   {
     id: 'emma',
@@ -142,6 +148,7 @@ export const TRAINERS: Trainer[] = [
     categories: ['Pilates', 'Yoga'],
     pricePerHour: 42,
     image: require('../../../../assets/images/coach/trainer-emma.jpg'),
+    tone: '#CDBBA8',
   },
   {
     id: 'kenji',
@@ -153,6 +160,7 @@ export const TRAINERS: Trainer[] = [
     categories: ['Strength', 'HIIT'],
     pricePerHour: 55,
     image: require('../../../../assets/images/coach/trainer-kenji.jpg'),
+    tone: '#1C1C1C',
   },
   {
     id: 'lena',
@@ -164,5 +172,6 @@ export const TRAINERS: Trainer[] = [
     categories: ['Running', 'HIIT'],
     pricePerHour: 32,
     image: require('../../../../assets/images/coach/trainer-lena.jpg'),
+    tone: '#D4923A',
   },
 ];

@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,8 +11,10 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Activity,
   ChevronLeft,
@@ -31,6 +34,7 @@ import {
   TRAINER_FILTERS,
   type TrainerCategory,
 } from '@/src/features/coach/data/trainers';
+import { mixHex, washForTheme, washIsDark } from '@/src/features/coach/utils/trainerWash';
 import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
 import { useTheme } from '@/src/theme/ThemeContext';
 import { safeNavigate } from '@/src/utils/safeNavigation';
@@ -54,7 +58,15 @@ export function ExploreTrainersScreen() {
   const [showAll, setShowAll] = useState(false);
   const [deckIndex, setDeckIndex] = useState(0);
   const [scrollEnabled, setScrollEnabled] = useState(true);
+  const [focused, setFocused] = useState(true);
   const { refreshControl } = usePullToRefresh(() => setDeckIndex(0));
+
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
 
   const deckWidth = Math.min(width - DECK_PAD * 2, 460);
 
@@ -86,6 +98,39 @@ export function ExploreTrainersScreen() {
 
   const surface = isDark ? colors.card : '#FFFFFF';
   const accent = isDark ? colors.primary : '#5E6B00';
+  const featured =
+    !showAll && trainers.length > 0
+      ? trainers[Math.min(deckIndex, trainers.length - 1)]
+      : null;
+  const targetWash = featured
+    ? washForTheme(featured.tone, isDark, colors.background)
+    : colors.background;
+  const [fade] = useState(() => new Animated.Value(1));
+  const [washPair, setWashPair] = useState({ from: targetWash, to: targetWash });
+  const washReady = useRef(false);
+
+  if (targetWash !== washPair.to) {
+    setWashPair({ from: washPair.to, to: targetWash });
+  }
+
+  useEffect(() => {
+    if (!washReady.current) {
+      washReady.current = true;
+      return;
+    }
+    fade.setValue(0);
+    Animated.timing(fade, {
+      toValue: 1,
+      duration: 460,
+      useNativeDriver: true,
+    }).start();
+  }, [fade, washPair.to]);
+
+  const headerOnDark = washIsDark(washPair.to);
+  const headerText = headerOnDark ? '#FFFFFF' : colors.text;
+  const washHeight = insets.top + 280;
+  const mixedSurface = featured ? mixHex(surface, washPair.to, isDark ? 0.22 : 0.16) : surface;
+  const mixedBorder = featured ? mixHex(isDark ? '#3A3A3C' : '#E4E4E4', washPair.to, 0.28) : colors.border;
 
   return (
     <View
@@ -94,7 +139,23 @@ export function ExploreTrainersScreen() {
         { backgroundColor: colors.background, paddingTop: insets.top },
       ]}
     >
-      <StatusBar style={colors.statusBar} />
+      <View pointerEvents="none" style={[styles.wash, { height: washHeight }]}>
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: washPair.from }]} />
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { backgroundColor: washPair.to, opacity: fade }]}
+        />
+        <LinearGradient
+          colors={[washPair.from, colors.background]}
+          style={styles.washFade}
+        />
+        <Animated.View style={[styles.washFade, { opacity: fade }]}>
+          <LinearGradient
+            colors={[washPair.to, colors.background]}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+      </View>
+      <StatusBar style={headerOnDark ? 'light' : 'dark'} animated />
 
       <View style={styles.header}>
         <Pressable
@@ -105,20 +166,25 @@ export function ExploreTrainersScreen() {
           style={[
             styles.backBtn,
             {
-              backgroundColor: isDark ? colors.surfaceElevated : colors.chip,
-              borderColor: colors.border,
+              backgroundColor: headerOnDark
+                ? 'rgba(255,255,255,0.14)'
+                : isDark
+                  ? colors.surfaceElevated
+                  : colors.chip,
+              borderColor: headerOnDark ? 'rgba(255,255,255,0.22)' : colors.border,
             },
           ]}
         >
-          <ChevronLeft size={20} color={colors.text} strokeWidth={2.2} />
+          <ChevronLeft size={20} color={headerText} strokeWidth={2.2} />
         </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>
+        <Text style={[styles.headerTitle, { color: headerText }]}>
           Explore Trainers
         </Text>
         <View style={styles.headerSpacer} />
       </View>
 
       <ScrollView
+        style={styles.scroll}
         scrollEnabled={scrollEnabled}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -131,8 +197,8 @@ export function ExploreTrainersScreen() {
           style={[
             styles.search,
             {
-              backgroundColor: surface,
-              borderColor: colors.border,
+              backgroundColor: mixedSurface,
+              borderColor: mixedBorder,
               shadowOpacity: isDark ? 0 : 0.06,
             },
           ]}
@@ -203,8 +269,8 @@ export function ExploreTrainersScreen() {
                           borderColor: colors.primary,
                         }
                       : {
-                          backgroundColor: surface,
-                          borderColor: colors.border,
+                          backgroundColor: mixedSurface,
+                          borderColor: mixedBorder,
                         },
                   ]}
                 >
@@ -273,6 +339,7 @@ export function ExploreTrainersScreen() {
               index={Math.min(deckIndex, trainers.length - 1)}
               onIndexChange={setDeckIndex}
               onSwipeActive={(active) => setScrollEnabled(!active)}
+              autoPlay={focused}
             />
           </View>
         )}
@@ -440,6 +507,19 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  wash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  washFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 120,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -447,6 +527,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 6,
     paddingBottom: 12,
+    zIndex: 1,
+  },
+  scroll: {
+    flex: 1,
+    backgroundColor: 'transparent',
   },
   backBtn: {
     width: 42,

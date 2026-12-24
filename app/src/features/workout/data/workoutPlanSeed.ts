@@ -1,10 +1,17 @@
-import type { ImageSource } from 'expo-image';
+import type {
+  ImageContentFit,
+  ImageContentPosition,
+  ImageSource,
+} from 'expo-image';
 
 export type WorkoutWeekId = 'week1' | 'week2' | 'week3' | 'week4';
 
 export type WorkoutThemeImages = {
   dark: ImageSource;
   light: ImageSource;
+  position?: ImageContentPosition;
+  /** Contain keeps the full shoulder press and bench inside the short card. */
+  fit?: ImageContentFit;
 };
 
 export type WorkoutPlanItem = {
@@ -27,8 +34,8 @@ export const WORKOUT_WEEKS: { id: WorkoutWeekId; label: string }[] = [
 ];
 
 const CHEST: WorkoutThemeImages = {
-  dark: require('../../../../assets/images/workout/day1-chest-v3.jpg'),
-  light: require('../../../../assets/images/workout/day1-chest-v3-lt.jpg'),
+  dark: require('../../../../assets/images/workout/day1-chest.jpg'),
+  light: require('../../../../assets/images/workout/day1-chest-lt.jpg'),
 };
 const RECOVERY: WorkoutThemeImages = {
   dark: require('../../../../assets/images/workout/day2-recovery.jpg'),
@@ -42,10 +49,11 @@ const LEGS: WorkoutThemeImages = {
   dark: require('../../../../assets/images/workout/day4-legs.jpg'),
   light: require('../../../../assets/images/workout/day4-legs-lt.jpg'),
 };
-/** Seated dumbbell shoulder press on bench. */
+/** Seated dumbbell shoulder press on the bench, full figure on the right. */
 const SHOULDERS: WorkoutThemeImages = {
-  dark: require('../../../../assets/images/workout/day5-shoulder-v3.jpg'),
-  light: require('../../../../assets/images/workout/day5-shoulder-v3-lt.jpg'),
+  dark: require('../../../../assets/images/workout/day5-shoulder-card.jpg'),
+  light: require('../../../../assets/images/workout/day5-shoulder-card-lt.jpg'),
+  fit: 'contain',
 };
 const CARDIO: WorkoutThemeImages = {
   dark: require('../../../../assets/images/workout/day6-cardio.jpg'),

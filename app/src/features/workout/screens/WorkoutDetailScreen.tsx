@@ -88,11 +88,28 @@ export function WorkoutDetailScreen() {
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
       {/* Fixed hero behind the sheet — matches reference height ratio */}
-      <View style={[styles.heroWrap, { height: HERO_HEIGHT }]}>
+      <View
+        style={[
+          styles.heroWrap,
+          {
+            height: HERO_HEIGHT,
+            backgroundColor:
+              !hasDedicatedHero && item?.images.fit === 'contain'
+                ? isDark
+                  ? '#141414'
+                  : '#FFFFFF'
+                : undefined,
+          },
+        ]}
+      >
         <Image
           source={hero}
-          contentFit="cover"
-          contentPosition={hasDedicatedHero ? 'top' : 'right center'}
+          contentFit={
+            hasDedicatedHero ? 'cover' : (item?.images.fit ?? 'cover')
+          }
+          contentPosition={
+            hasDedicatedHero ? 'top' : (item?.images.position ?? 'right center')
+          }
           style={styles.heroImage}
         />
         <Pressable

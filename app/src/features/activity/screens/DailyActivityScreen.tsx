@@ -24,7 +24,12 @@ import Animated, {
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { Image, type ImageSource } from 'expo-image';
+import {
+  Image,
+  type ImageContentFit,
+  type ImageContentPosition,
+  type ImageSource,
+} from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CalendarDays,
@@ -354,6 +359,8 @@ function PlanCard({
           {prevSlide ? (
             <PeekFace
               image={isDark ? prevSlide.images.dark : prevSlide.images.light}
+              position={prevSlide.images.position}
+              fit={prevSlide.images.fit}
               style={styles.stackPeekPrev}
               cardH={cardH}
               cardBg={cardBg}
@@ -365,6 +372,8 @@ function PlanCard({
               image={
                 isDark ? nextFarSlide.images.dark : nextFarSlide.images.light
               }
+              position={nextFarSlide.images.position}
+              fit={nextFarSlide.images.fit}
               style={styles.stackPeekNextFar}
               cardH={cardH}
               cardBg={cardBg}
@@ -374,6 +383,8 @@ function PlanCard({
           {nextSlide ? (
             <PeekFace
               image={isDark ? nextSlide.images.dark : nextSlide.images.light}
+              position={nextSlide.images.position}
+              fit={nextSlide.images.fit}
               style={styles.stackPeekNext}
               cardH={cardH}
               cardBg={cardBg}
@@ -410,8 +421,8 @@ function PlanCard({
                 <Image
                   key={isDark ? 'dark' : 'light'}
                   source={slideImage}
-                  contentFit="cover"
-                  contentPosition="right center"
+                  contentFit={slide.images.fit ?? 'cover'}
+                  contentPosition={slide.images.position ?? 'right center'}
                   recyclingKey={`${slide.id}-${isDark ? 'd' : 'l'}`}
                   style={styles.workoutImage}
                 />
@@ -456,12 +467,16 @@ function PlanCard({
 
 function PeekFace({
   image,
+  position,
+  fit,
   style,
   cardH,
   cardBg,
   isDark,
 }: {
   image: ImageSource;
+  position?: ImageContentPosition;
+  fit?: ImageContentFit;
   style: object;
   cardH: number;
   cardBg: string;
@@ -478,8 +493,8 @@ function PeekFace({
     >
       <Image
         source={image}
-        contentFit="cover"
-        contentPosition="right center"
+        contentFit={fit ?? 'cover'}
+        contentPosition={position ?? 'right center'}
         style={styles.peekCover}
       />
       <View
