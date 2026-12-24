@@ -3,7 +3,7 @@ import type { AuthConfig } from './config';
 
 const VERIFY_BASE = 'https://verify.twilio.com/v2/Services';
 /** Shown in the Verify SMS instead of the Twilio service's old console name. */
-const SMS_FRIENDLY_NAME = 'FitZen AI';
+const SMS_FRIENDLY_NAME = 'Vybe';
 
 export function twilioVerifyConfigured(config: AuthConfig) {
   return Boolean(config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN && config.TWILIO_VERIFY_SERVICE_SID);

@@ -249,6 +249,8 @@ describe('twilio phone verification', () => {
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/Verifications') && !url.includes('VerificationCheck')) {
+        const friendlyName = new URLSearchParams(String(init?.body ?? '')).get('CustomFriendlyName');
+        expect(friendlyName).toBe('Vybe');
         return new Response(JSON.stringify({ status: 'pending' }), { status: 201 });
       }
       if (url.includes('/VerificationCheck')) {
