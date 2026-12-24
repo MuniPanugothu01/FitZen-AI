@@ -2,6 +2,8 @@
 
 FitZen AI is a mobile-first Expo application backed by an API gateway and independently deployable Node.js services. Shared request and response schemas live in `packages/contracts/`.
 
+Current phase status is in [docs/PHASES.md](docs/PHASES.md).
+
 ## Project layout
 
 ```text
