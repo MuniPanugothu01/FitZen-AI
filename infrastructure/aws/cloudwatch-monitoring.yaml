@@ -1,0 +1,231 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  FitZen CloudWatch metric filters and alarms over the existing production log group.
+  This template does not create the log group, IAM users, or any media storage.
+  Do not deploy without explicit authorization: alarms and custom metrics are billable.
+
+Parameters:
+  LogGroupName:
+    Type: String
+    Default: /fitzen/production
+  AlarmEmail:
+    Type: String
+    Default: ''
+    Description: Optional SNS email. Leave empty to create alarms without a subscription.
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, '']]
+
+Resources:
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: fitzen-production-alarms
+
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      TopicArn: !Ref AlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  Api5xxFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterPattern: '{ $.event = "http.request" && $.statusCode >= 500 }'
+      MetricTransformations:
+        - MetricNamespace: FitZen/Production
+          MetricName: Api5xx
+          MetricValue: '1'
+          DefaultValue: 0
+
+  AuthFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterPattern: '{ $.event = "auth.login.failed" || $.event = "security.unauthenticated" }'
+      MetricTransformations:
+        - MetricNamespace: FitZen/Production
+          MetricName: AuthFailures
+          MetricValue: '1'
+          DefaultValue: 0
+
+  RedisFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterPattern: '{ $.event = "redis.request_failed" }'
+      MetricTransformations:
+        - MetricNamespace: FitZen/Production
+          MetricName: RedisFailures
+          MetricValue: '1'
+          DefaultValue: 0
+
+  WorkerFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterPattern: '{ $.event = "job.failed" || $.event = "worker.error" }'
+      MetricTransformations:
+        - MetricNamespace: FitZen/Production
+          MetricName: WorkerFailures
+          MetricValue: '1'
+          DefaultValue: 0
+
+  MediaFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterPattern: '{ $.event = "media.delete_failed" || $.event = "media.upload.failed" || $.event = "media.sweep_failed" }'
+      MetricTransformations:
+        - MetricNamespace: FitZen/Production
+          MetricName: MediaFailures
+          MetricValue: '1'
+          DefaultValue: 0
+
+  AiProviderFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterPattern: '{ $.event = "llm.request.failed" || $.event = "llm.request.timeout" || $.event = "agent.failed" || $.event = "agent.timeout" }'
+      MetricTransformations:
+        - MetricNamespace: FitZen/Production
+          MetricName: AiProviderFailures
+          MetricValue: '1'
+          DefaultValue: 0
+
+  ApiLatencyFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterPattern: '{ $.event = "http.request" && $.durationMs = * }'
+      MetricTransformations:
+        - MetricNamespace: FitZen/Production
+          MetricName: ApiLatencyMs
+          MetricValue: $.durationMs
+          DefaultValue: 0
+
+  HealthFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroupName
+      FilterPattern: '{ $.event = "http.request" && $.path = "/health/ready" && $.statusCode = 503 }'
+      MetricTransformations:
+        - MetricNamespace: FitZen/Production
+          MetricName: HealthNotReady
+          MetricValue: '1'
+          DefaultValue: 0
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fitzen-api-5xx
+      MetricName: Api5xx
+      Namespace: FitZen/Production
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  AuthFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fitzen-auth-failures
+      MetricName: AuthFailures
+      Namespace: FitZen/Production
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 50
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  RedisFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fitzen-redis-failures
+      MetricName: RedisFailures
+      Namespace: FitZen/Production
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  WorkerFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fitzen-worker-failures
+      MetricName: WorkerFailures
+      Namespace: FitZen/Production
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  MediaFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fitzen-media-failures
+      MetricName: MediaFailures
+      Namespace: FitZen/Production
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  AiFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fitzen-ai-provider-failures
+      MetricName: AiProviderFailures
+      Namespace: FitZen/Production
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  ApiLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fitzen-api-latency
+      MetricName: ApiLatencyMs
+      Namespace: FitZen/Production
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 800
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  HealthFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fitzen-health-not-ready
+      MetricName: HealthNotReady
+      Namespace: FitZen/Production
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]

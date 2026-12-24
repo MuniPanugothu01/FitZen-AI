@@ -44,6 +44,7 @@ describe('homeBannerState', () => {
 
   it('shows loading, missing and hard errors', () => {
     assert.equal(homeBannerState({ ...base, status: 'loading' }).kind, 'loading');
+    assert.equal(homeBannerState({ ...base, status: 'signedOut' }).kind, 'none');
     assert.equal(homeBannerState({ ...base, status: 'missing' }).kind, 'missing');
     const err = homeBannerState({ ...base, status: 'error', error: new ApiError('server', 'x', 503) });
     assert.equal(err.kind, 'error');

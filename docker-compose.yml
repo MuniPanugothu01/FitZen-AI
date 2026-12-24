@@ -21,12 +21,14 @@ x-backend-env: &backend-env
     AI_HOST: 0.0.0.0
     SOCIAL_HOST: 0.0.0.0
     NUTRITION_HOST: 0.0.0.0
+    MEDIA_HOST: 0.0.0.0
     GATEWAY_HOST: 0.0.0.0
     AUTH_SERVICE_URL: http://auth:4001
     PROFILE_SERVICE_URL: http://profile:4002
     AI_ORCHESTRATOR_URL: http://ai:4003
     SOCIAL_SERVICE_URL: http://social:4004
     NUTRITION_SERVICE_URL: http://nutrition:4005
+    MEDIA_SERVICE_URL: http://media:4006
 
 services:
   auth:
@@ -98,6 +100,14 @@ services:
     restart: unless-stopped
     <<: *backend-env
 
+  media:
+    build:
+      context: .
+      dockerfile: backend/services/media-service/Dockerfile
+    image: fitzen/media-service:dev
+    restart: unless-stopped
+    <<: *backend-env
+
   gateway:
     build:
       context: .
@@ -113,3 +123,4 @@ services:
       ai: { condition: service_started }
       social: { condition: service_started }
       nutrition: { condition: service_started }
+      media: { condition: service_started }

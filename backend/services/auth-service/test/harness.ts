@@ -24,6 +24,7 @@ export async function createAuthHarness(overrides: Record<string, string> = {}) 
     INTERNAL_AUTH_SECRET: testSecret(),
     OTP_HASH_SECRET: testSecret(),
     ENABLE_DEV_MAILBOX: 'true',
+    GOOGLE_WEB_CLIENT_ID: 'test-web-client.apps.googleusercontent.com',
     ...overrides,
   };
   const config = loadConfig(env as NodeJS.ProcessEnv);

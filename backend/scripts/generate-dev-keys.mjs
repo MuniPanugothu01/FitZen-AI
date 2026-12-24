@@ -24,6 +24,7 @@ const values = {
   OTP_HASH_SECRET: randomBytes(48).toString('base64url'),
   PROFILE_FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   AI_CONTEXT_SECRET: randomBytes(48).toString('base64url'),
+  MEDIA_ACCESS_SECRET: randomBytes(48).toString('base64url'),
 };
 
 const template = readFileSync(join(root, '.env.example'), 'utf8');

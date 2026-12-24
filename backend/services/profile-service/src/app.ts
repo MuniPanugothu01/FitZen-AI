@@ -45,6 +45,7 @@ export function createApp(deps: AppDeps) {
     logger,
     media: deps.media,
     now: deps.now,
+    googleWebClientId: config.GOOGLE_WEB_CLIENT_ID,
   });
   if (config.AI_CONTEXT_SECRET) app.use(internalRoutes(service, config.AI_CONTEXT_SECRET));
 

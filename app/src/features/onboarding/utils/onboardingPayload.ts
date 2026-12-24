@@ -1,12 +1,43 @@
 import type { Href } from 'expo-router';
 import type {
+  LanguageId,
   OnboardingAnswers,
   OnboardingPayload,
 } from '@/src/types/onboarding';
+import { LANGUAGE_OPTIONS } from '@/src/features/onboarding/data/profileOptions';
 import {
   checkAge,
   checkGoalTarget,
 } from '@/src/features/onboarding/utils/onboardingValidation';
+
+const TIMEZONE = /^(UTC|[A-Za-z_]+(\/[A-Za-z0-9_+-]+){1,2})$/;
+
+function knownTimezone(value: string | null | undefined): value is string {
+  if (!value || !TIMEZONE.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Fills country, language, and timezone from the device when the user never set them. */
+function devicePreferences() {
+  try {
+    const { timeZone, locale } = Intl.DateTimeFormat().resolvedOptions();
+    const parts = locale?.split('-') ?? [];
+    const region = parts.length > 1 ? parts[parts.length - 1].toUpperCase() : '';
+    const lang = parts[0];
+    return {
+      country: /^[A-Z]{2}$/.test(region) ? region : 'IN',
+      language: (LANGUAGE_OPTIONS.some((option) => option.id === lang) ? lang : 'en') as LanguageId,
+      timezone: knownTimezone(timeZone) ? timeZone : 'UTC',
+    };
+  } catch {
+    return { country: 'IN', language: 'en' as LanguageId, timezone: 'UTC' };
+  }
+}
 
 export type OnboardingIssue = {
   field: keyof OnboardingPayload;
@@ -38,13 +69,11 @@ export function toOnboardingPayload(
     if (!ok) issues.push({ field, label, route });
   };
 
-  const name = answers.displayName?.trim() ?? '';
-  need(
-    name.length > 0 && name.length <= 60,
-    'displayName',
-    'Name',
-    '/(onboarding)/preferences',
-  );
+  const device = devicePreferences();
+  const name = (answers.displayName?.trim() || 'FitZen user').slice(0, 60);
+  const country = answers.country && /^[A-Z]{2}$/.test(answers.country) ? answers.country : device.country;
+  const timezone = knownTimezone(answers.timezone) ? answers.timezone : device.timezone;
+  const language = answers.language ?? device.language;
   need(
     !!answers.fitnessGoal,
     'fitnessGoal',
@@ -150,10 +179,6 @@ export function toOnboardingPayload(
     'Health data consent',
     '/(onboarding)/health-conditions',
   );
-  need(!!answers.country, 'country', 'Country', '/(onboarding)/preferences');
-  need(!!answers.timezone, 'timezone', 'Timezone', '/(onboarding)/preferences');
-  need(!!answers.language, 'language', 'Language', '/(onboarding)/preferences');
-
   if (issues.length > 0) return { ok: false, issues };
 
   const birthday = answers.birthday!;
@@ -182,9 +207,9 @@ export function toOnboardingPayload(
       healthConditions: answers.healthConditions,
       injuries: answers.injuries,
       healthDataConsent: answers.healthDataConsent,
-      country: answers.country!,
-      timezone: answers.timezone!,
-      language: answers.language!,
+      country,
+      timezone,
+      language,
       unitSystem: answers.unitSystem,
     },
   };

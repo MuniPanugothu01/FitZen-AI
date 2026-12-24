@@ -1,6 +1,7 @@
 import { Redirect, Tabs } from 'expo-router';
 import { HomeTabBar } from '@/src/components/navigation/HomeTabBar';
 import { useAuth } from '@/src/features/auth/context/AuthContext';
+import { isGuestBrowse } from '@/src/features/auth/data/guestBrowse';
 import { useTheme } from '@/src/theme/ThemeContext';
 
 /**
@@ -10,8 +11,8 @@ export default function TabsLayout() {
   const { colors } = useTheme();
   const { status } = useAuth();
 
-  if (status === 'signedOut') {
-    return <Redirect href="/(auth)/sign-in" />;
+  if (status === 'signedOut' && !isGuestBrowse()) {
+    return <Redirect href="/(auth)/login" />;
   }
 
   return (

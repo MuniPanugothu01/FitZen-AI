@@ -44,6 +44,12 @@ const SENSITIVE_KEYS = [
   'llmOutput',
   'toolArgs',
   'toolResult',
+  'secureUrl',
+  'signedUrl',
+  'deliveryUrl',
+  'thumbnailUrl',
+  'uploadUrl',
+  'cloudinaryUrl',
 ];
 
 export const REDACT_PATHS = [
@@ -69,6 +75,8 @@ const VALUE_PATTERNS: [RegExp, string][] = [
   [/\bgsk_[A-Za-z0-9]{16,}\b/g, '[REDACTED_KEY]'],
   [/\btvly-[A-Za-z0-9-]{10,}\b/g, '[REDACTED_KEY]'],
   [/((?:api[_-]?key|api[_-]?secret|secret|token|signature|password|x-amz-[a-z-]+)=)[^&\s"']+/gi, '$1[REDACTED]'],
+  [/https:\/\/(?:res|api)\.cloudinary\.com\/[^\s"']+/gi, '[CLOUDINARY_URL]'],
+  [/s--[A-Za-z0-9_-]{8}--/g, '[REDACTED_SIG]'],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[EMAIL]'],
 ];
 
@@ -133,13 +141,18 @@ export function loggerOptions(service: string, level: string, options: LoggerOpt
     name: service,
     level,
     base: { service, environment: options.environment ?? process.env.NODE_ENV ?? 'development' },
-    messageKey: 'msg',
+    messageKey: 'message',
     redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
     timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
     mixin: contextFields,
     formatters: {
       level: (label: string) => ({ level: label }),
-      log: (object: Record<string, unknown>) => scrub(object, 0) as Record<string, unknown>,
+      log: (object: Record<string, unknown>) => {
+        const scrubbed = scrub(object, 0) as Record<string, unknown>;
+        if (typeof scrubbed.event === 'string' && scrubbed.operation == null) scrubbed.operation = scrubbed.event;
+        if (scrubbed.statusCode == null && typeof scrubbed.status === 'number') scrubbed.statusCode = scrubbed.status;
+        return scrubbed;
+      },
     },
     hooks: {
       logMethod(this: Logger, args: unknown[], method: (...a: unknown[]) => void) {

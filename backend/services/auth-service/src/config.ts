@@ -47,6 +47,13 @@ const schema = z
     SMTP_PASS: z.string().optional(),
     EMAIL_FROM: z.string().optional(),
     CORS_ORIGINS: CorsOriginsSchema,
+    GOOGLE_WEB_CLIENT_ID: z.string().optional(),
+    GOOGLE_ANDROID_CLIENT_ID: z.string().optional(),
+    TWILIO_ACCOUNT_SID: z.string().regex(/^AC[0-9a-fA-F]{32}$/).optional(),
+    TWILIO_AUTH_TOKEN: z.string().min(1).optional(),
+    TWILIO_VERIFY_SERVICE_SID: z.string().regex(/^VA[0-9a-fA-F]{32}$/).optional(),
+    TWILIO_VERIFY_BYPASS_ENABLED: BooleanStringSchema.default(false),
+    TWILIO_VERIFY_BYPASS_CODE: z.string().regex(/^\d{6}$/).optional(),
   })
   .superRefine((env, ctx) => {
     if (env.EMAIL_PROVIDER === 'smtp') {
@@ -54,7 +61,21 @@ const schema = z
         if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'Required when EMAIL_PROVIDER=smtp' });
       }
     }
+    const twilio = [env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN, env.TWILIO_VERIFY_SERVICE_SID];
+    if (twilio.some(Boolean) && !twilio.every(Boolean)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TWILIO_ACCOUNT_SID'],
+        message: 'TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID must be set together',
+      });
+    }
+    if (env.TWILIO_VERIFY_BYPASS_ENABLED && !env.TWILIO_VERIFY_BYPASS_CODE) {
+      ctx.addIssue({ code: 'custom', path: ['TWILIO_VERIFY_BYPASS_CODE'], message: 'Required when TWILIO_VERIFY_BYPASS_ENABLED=true' });
+    }
     if (env.NODE_ENV === 'production') {
+      if (env.TWILIO_VERIFY_BYPASS_ENABLED) {
+        ctx.addIssue({ code: 'custom', path: ['TWILIO_VERIFY_BYPASS_ENABLED'], message: 'Not allowed in production' });
+      }
       if (env.EMAIL_PROVIDER === 'dev-mailbox') {
         ctx.addIssue({
           code: 'custom',

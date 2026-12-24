@@ -22,6 +22,7 @@ export const MediaEnvSchema = z
     CLOUDINARY_API_KEY: z.string().regex(/^\d{6,32}$/).optional(),
     CLOUDINARY_API_SECRET: z.string().min(10).optional(),
     CLOUDINARY_ROOT_FOLDER: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,40}$/).default('fitzen'),
+    CLOUDINARY_UPLOAD_FOLDER: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,40}$/).optional(),
     CLOUDINARY_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(20_000),
   })
   .superRefine((env, ctx) => {
@@ -67,4 +68,8 @@ export function createMediaRuntime(
   const manager = createMediaManager({ model: registerMediaAssetModel(conn), client, rootFolder: env.CLOUDINARY_ROOT_FOLDER, logger });
   logger.info({ event: 'media.storage', storage: 'cloudinary', rootFolder: env.CLOUDINARY_ROOT_FOLDER }, 'media stored in Cloudinary');
   return { manager, client };
+}
+
+export function mediaRootFolder(env: Pick<MediaEnv, 'CLOUDINARY_ROOT_FOLDER' | 'CLOUDINARY_UPLOAD_FOLDER'>) {
+  return env.CLOUDINARY_UPLOAD_FOLDER ?? env.CLOUDINARY_ROOT_FOLDER;
 }

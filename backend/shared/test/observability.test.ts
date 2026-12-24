@@ -40,9 +40,10 @@ describe('structured logging', () => {
       service: 'test-service',
       environment: 'test',
       event: 'test.event',
+      operation: 'test.event',
       durationMs: 12,
       status: 'success',
-      msg: 'hello',
+      message: 'hello',
     });
     expect(Date.parse(String(records()[0]!.timestamp))).not.toBeNaN();
   });
@@ -106,6 +107,17 @@ describe('structured logging', () => {
   it('neutralises log injection in untrusted strings', () => {
     expect(sanitizeLogText('ok\n{"level":"fatal","msg":"forged"}\r\x1b[31m')).not.toMatch(/[\r\n\x1b]/);
     expect(sanitizeLogText('x'.repeat(5000)).length).toBeLessThan(2100);
+  });
+
+  it('redacts Cloudinary delivery URLs and signed path fragments', () => {
+    const { logger, lines } = capture();
+    logger.info({
+      secureUrl: 'https://res.cloudinary.com/demo/image/authenticated/s--abcd1234--/photo.jpg',
+      note: 'open https://res.cloudinary.com/demo/image/authenticated/s--abcd1234--/meal.jpg',
+    });
+    const text = lines.join('');
+    expect(text).not.toContain('res.cloudinary.com');
+    expect(text).not.toContain('s--abcd1234--');
   });
 });
 
@@ -307,8 +319,23 @@ describe('createServiceLogger', () => {
     const messages = logs.puts().flatMap((p) => (p.input.logEvents as { message: string }[]).map((e) => e.message));
     expect(messages.some((m) => m.includes('"event":"test.shipped"'))).toBe(true);
     expect(messages.join('')).not.toContain('should-not-ship');
+    expect(messages.some((m) => m.includes('"message":"shipped"'))).toBe(true);
     const create = logs.sent.find((c) => c.name === 'CreateLogStreamCommand')!;
     expect(create.input.logGroupName).toBe('/fitzen/production');
     expect(String(create.input.logStreamName)).toMatch(/^svc\/\d{4}-\d{2}-\d{2}\//);
+  });
+
+  it('keeps accepting log calls when CloudWatch rejects every batch', async () => {
+    const logs = fakeLogs((cmd) => (cmd instanceof CreateLogStreamCommand ? awsError('AccessDeniedException', 403) : {}));
+    const logging = createServiceLogger(
+      'svc',
+      'info',
+      { LOG_SHIPPING: 'cloudwatch', NODE_ENV: 'production', AWS_REGION: 'ap-south-1', AWS_CLOUDWATCH_LOG_GROUP: '/fitzen/production' } as NodeJS.ProcessEnv,
+      { client: logs.client },
+    );
+    expect(() => logging.logger.info({ event: 'test.fallback' }, 'still logged')).not.toThrow();
+    await logging.flushLogs();
+    expect(logging.shipper?.stats()).toMatchObject({ state: 'closed', sent: 0 });
+    expect(logging.shipper?.stats().dropped).toBeGreaterThan(0);
   });
 });

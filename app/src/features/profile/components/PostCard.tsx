@@ -32,6 +32,7 @@ export function PostCard({
   const styles = createStyles(colors);
   const [liking, setLiking] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [photoAspectRatio, setPhotoAspectRatio] = useState(1);
 
   const toggleLike = async () => {
     if (liking) return;
@@ -74,8 +75,13 @@ export function PostCard({
       {post.photoUrl && photoToken ? (
         <Image
           source={socialApi.photoSource(post.photoUrl, photoToken)}
-          style={styles.photo}
+          style={[styles.photo, { aspectRatio: photoAspectRatio }]}
           contentFit="cover"
+          onLoad={({ source }) => {
+            if (source.width > 0 && source.height > 0) {
+              setPhotoAspectRatio(source.width / source.height);
+            }
+          }}
           transition={150}
           accessibilityLabel="Post photo"
         />
@@ -214,7 +220,7 @@ function createStyles(colors: ThemeColors) {
     name: { fontSize: 15, lineHeight: 20, fontFamily: 'Inter_700Bold', color: colors.text },
     time: { marginTop: 1, fontSize: 12, lineHeight: 16, fontFamily: 'Inter_400Regular', color: colors.textMuted },
     caption: { fontSize: 15, lineHeight: 21, fontFamily: 'Inter_400Regular', color: colors.text, marginBottom: 12 },
-    photo: { width: '100%', height: 220, borderRadius: 18, backgroundColor: colors.chip, marginBottom: 12 },
+    photo: { width: '100%', borderRadius: 18, backgroundColor: colors.chip, marginBottom: 12 },
     footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     reactions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     chip: {

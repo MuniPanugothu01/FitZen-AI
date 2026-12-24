@@ -16,6 +16,7 @@ import { INTERNAL_AUDIENCE, loadConfig } from '../src/config';
 import { createContextClient } from '../src/contextClient';
 import { createFoodPhotoService } from '../src/foodPhotoService';
 import { createFoodService } from '../src/foodService';
+import { createHelpService } from '../src/helpService';
 import { createImageProcessor } from '../src/imageProcessor';
 import type { ImageProvider } from '../src/images';
 import { planGenerationJob, planImagesJob } from '../src/jobs';
@@ -144,7 +145,8 @@ export async function createAiHarness(options: HarnessOptions = {}) {
       limits: { dailyImages: 1_000, userDailyImages: 100, costMicrosPerImage: 0, dailyCostUsd: 1, providerRpm: 100, ...options.imageBudget },
     }),
   });
-  const app = createApp({ config, logger: logs.logger, conn, redis, planService, foodService, foodPhotoService, isShuttingDown: () => false });
+  const helpService = createHelpService({ redis, provider, budget, logger: logs.logger, maxTokens: 1_000 });
+  const app = createApp({ config, logger: logs.logger, conn, redis, planService, foodService, foodPhotoService, helpService, isShuttingDown: () => false });
 
   let worker: ReturnType<typeof createQueueWorker> | undefined;
 

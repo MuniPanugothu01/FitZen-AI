@@ -36,7 +36,7 @@ export const randomToken = (bytes = 32) => randomBytes(bytes).toString('base64ur
 
 export const generateOtp = () => String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
 
-/** Keyed hash so a database leak does not allow brute-forcing 4-digit codes offline. */
+/** Keyed hash so a database leak does not allow brute-forcing OTP codes offline. */
 export const hashOtp = (secret: string, code: string) =>
   createHmac('sha256', secret).update(code).digest('hex');
 

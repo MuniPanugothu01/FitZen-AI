@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Alert,
   Pressable,
@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BellOff,
@@ -27,15 +27,23 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { useAuth } from '@/src/features/auth/context/AuthContext';
+import {
+  ActivatePlanLockIcon,
+  RemindersClockIcon,
+  StreaksRocketIcon,
+} from '@/src/features/profile/components/SettingsMenuIcons';
 import { useProfile } from '@/src/features/profile/context/ProfileContext';
 import { DEFAULT_AVATAR, useAvatarSource } from '@/src/features/profile/hooks/useAvatarSource';
 import { useTheme } from '@/src/theme/ThemeContext';
 import type { ThemeColors } from '@/src/theme/tokens';
 import { safePush } from '@/src/utils/safeNavigation';
 
+type RowIcon = LucideIcon | ((props: { size?: number; color?: string; strokeWidth?: number }) => ReactNode);
+
 type LinkRow = {
   label: string;
-  Icon: LucideIcon;
+  Icon: RowIcon;
+  href?: Href;
 };
 
 /**
@@ -64,7 +72,7 @@ export function SettingsScreen() {
         onPress: async () => {
           await signOut();
           if (router.canDismiss()) router.dismissAll();
-          router.replace('/(auth)/sign-in');
+          router.replace('/(auth)/login');
         },
       },
     ]);
@@ -131,6 +139,24 @@ export function SettingsScreen() {
         </View>
 
         <View style={styles.group}>
+          <LinkRowItem
+            label="Streaks"
+            Icon={StreaksRocketIcon}
+            colors={colors}
+            href="/habit-workout"
+          />
+          <Divider colors={colors} />
+          <LinkRowItem
+            label="Reminders"
+            Icon={RemindersClockIcon}
+            colors={colors}
+            href="/reminders"
+          />
+          <Divider colors={colors} />
+          <LinkRowItem label="Activate Plan" Icon={ActivatePlanLockIcon} colors={colors} />
+        </View>
+
+        <View style={styles.group}>
           <ToggleRow
             label="Dark mode"
             Icon={Moon}
@@ -147,12 +173,13 @@ export function SettingsScreen() {
         <View style={styles.group}>
           <LinkRowItem label="FAQ" Icon={CircleHelp} colors={colors} />
           <Divider colors={colors} />
-          <LinkRowItem label="Terms of service" Icon={Info} colors={colors} />
+          <LinkRowItem label="Help & Support" Icon={Info} colors={colors} />
           <Divider colors={colors} />
           <LinkRowItem
-            label="User policy"
+            label="Settings"
             Icon={CircleUserRound}
             colors={colors}
+            href="/app-settings"
           />
         </View>
       </ScrollView>
@@ -185,7 +212,7 @@ function ToggleRow({
   colors,
 }: {
   label: string;
-  Icon: LucideIcon;
+  Icon: RowIcon;
   value: boolean;
   onValueChange: (next: boolean) => void;
   colors: ThemeColors;
@@ -209,10 +236,16 @@ function LinkRowItem({
   label,
   Icon,
   colors,
+  href,
 }: LinkRow & { colors: ThemeColors }) {
   return (
-    <Pressable style={rowStyles.row}>
-      <Icon size={20} color={colors.text} strokeWidth={2} />
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={href ? () => safePush(href) : undefined}
+      style={rowStyles.row}
+    >
+      <Icon size={20} color={colors.text} strokeWidth={1.85} />
       <Text style={[rowStyles.rowLabel, { color: colors.text }]}>{label}</Text>
       <ChevronRight size={18} color={colors.text} strokeWidth={2.2} />
     </Pressable>

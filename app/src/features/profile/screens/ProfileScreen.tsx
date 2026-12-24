@@ -70,7 +70,12 @@ export function ProfileScreen() {
       <View style={styles.topBar}>
         <Text style={styles.topTitle}>My profile</Text>
         <View style={styles.topActions}>
-          <View style={styles.streakChip}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open workout habit"
+            onPress={() => safePush('/habit-workout')}
+            style={styles.streakChip}
+          >
             <Flame
               size={16}
               color={colors.primary}
@@ -78,7 +83,7 @@ export function ProfileScreen() {
               strokeWidth={2}
             />
             <Text style={styles.streakCount}>5</Text>
-          </View>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Settings"

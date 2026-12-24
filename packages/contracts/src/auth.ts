@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { IsoDateTimeSchema } from './common';
 
-export const OTP_LENGTH = 4;
+export const OTP_LENGTH = 6;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
 
@@ -38,10 +38,29 @@ export const VerifyEmailRequestSchema = z.strictObject({
 
 export const EmailOnlyRequestSchema = z.strictObject({ email: EmailSchema });
 
+/** E.164 phone number, for example +919876543210. */
+export const PhoneSchema = z
+  .string()
+  .trim()
+  .regex(/^\+[1-9]\d{7,14}$/, 'Please enter a valid phone number.');
+
+export const PhoneOnlyRequestSchema = z.strictObject({ phone: PhoneSchema });
+export type PhoneOnlyRequest = z.infer<typeof PhoneOnlyRequestSchema>;
+
+export const VerifyPhoneRequestSchema = z.strictObject({
+  phone: PhoneSchema,
+  code: OtpCodeSchema,
+});
+
 export const LoginRequestSchema = z.strictObject({
   email: EmailSchema,
   password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
 });
+
+export const GoogleLoginRequestSchema = z.strictObject({
+  idToken: z.string().min(20).max(4096),
+});
+export type GoogleLoginRequest = z.infer<typeof GoogleLoginRequestSchema>;
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
 export const RefreshRequestSchema = z.strictObject({

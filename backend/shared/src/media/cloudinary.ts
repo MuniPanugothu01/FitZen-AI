@@ -65,6 +65,41 @@ export function deliverySignature(toSign: string, apiSecret: string): string {
   return `s--${digest.slice(0, 8)}--`;
 }
 
+/** Cloudinary upload signature: SHA-1 hex of sorted `key=value` pairs plus the API secret. */
+export function uploadSignature(params: Record<string, string>, apiSecret: string): string {
+  const toSign = Object.keys(params)
+    .filter((key) => params[key] !== '')
+    .sort()
+    .map((key) => `${key}=${params[key]}`)
+    .join('&');
+  return createHash('sha1').update(toSign + apiSecret).digest('hex');
+}
+
+export type SignedUpload = {
+  uploadUrl: string;
+  apiKey: string;
+  timestamp: number;
+  signature: string;
+  publicId: string;
+  resourceType: ResourceType;
+  type: DeliveryType;
+  eager: string;
+  overwrite: 'false';
+};
+
+export type RemoteAsset = {
+  publicId: string;
+  assetId: string | null;
+  format: string;
+  resourceType: ResourceType;
+  type: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  version: number;
+};
+
 /**
  * Minimal Cloudinary client over the REST API (server-side only). Uploads and
  * deletes use HTTP Basic auth over TLS; delivery URLs for authenticated
@@ -114,6 +149,54 @@ export function createCloudinaryClient(config: CloudinaryConfig, logger?: Logger
 
   return {
     cloudName: config.cloudName,
+    apiKey: config.apiKey,
+
+    /** Short-lived signed fields for a client-side upload. The API secret stays in this process. */
+    createSignedUpload(request: { publicId: string; resourceType: ResourceType; eager: string[]; timestamp: number }): SignedUpload {
+      if (!PUBLIC_ID.test(request.publicId)) throw new Error('Invalid public id');
+      for (const t of request.eager) if (!TRANSFORMATION.test(t)) throw new Error('Invalid transformation');
+      const eager = request.eager.join('|');
+      const params = {
+        eager,
+        overwrite: 'false',
+        public_id: request.publicId,
+        timestamp: String(request.timestamp),
+        type: 'authenticated',
+      };
+      return {
+        uploadUrl: api(`${request.resourceType}/upload`),
+        apiKey: config.apiKey,
+        timestamp: request.timestamp,
+        signature: uploadSignature(params, config.apiSecret),
+        publicId: request.publicId,
+        resourceType: request.resourceType,
+        type: 'authenticated',
+        eager,
+        overwrite: 'false',
+      };
+    },
+
+    /** Admin API lookup used to verify a client upload. */
+    async resource(publicId: string, resourceType: ResourceType): Promise<RemoteAsset> {
+      if (!PUBLIC_ID.test(publicId)) throw new Error('Invalid public id');
+      const body = await call(api(`resources/${resourceType}/authenticated/${publicId}`), { method: 'GET' });
+      const result: RemoteAsset = {
+        publicId: String(body.public_id ?? ''),
+        assetId: typeof body.asset_id === 'string' ? body.asset_id : null,
+        format: String(body.format ?? ''),
+        resourceType,
+        type: String(body.type ?? ''),
+        bytes: Number(body.bytes ?? 0),
+        width: typeof body.width === 'number' ? body.width : null,
+        height: typeof body.height === 'number' ? body.height : null,
+        duration: typeof body.duration === 'number' ? body.duration : null,
+        version: Number(body.version ?? 0),
+      };
+      if (result.publicId !== publicId || !result.version) {
+        throw new MediaProviderError('rejected', 'Media provider returned an unexpected asset');
+      }
+      return result;
+    },
 
     async upload(request: UploadRequest): Promise<UploadResult> {
       if (!PUBLIC_ID.test(request.publicId)) throw new Error('Invalid public id');
@@ -163,6 +246,14 @@ export function createCloudinaryClient(config: CloudinaryConfig, logger?: Logger
 
     deliveryUrl,
 
+    /** Fetches the original authenticated asset for content validation. */
+    async fetchOriginal(
+      publicId: string,
+      options: { resourceType: ResourceType; format: string; maxBytes: number },
+    ): Promise<{ data: Buffer; mimeType: string }> {
+      return fetchSigned(deliveryUrl(publicId, options), options.maxBytes);
+    },
+
     /**
      * Fetches a derived version server-side (fixed host, signed path built from
      * stored metadata, so no caller-controlled URL is ever requested).
@@ -171,20 +262,7 @@ export function createCloudinaryClient(config: CloudinaryConfig, logger?: Logger
       publicId: string,
       options: { resourceType: ResourceType; format: string; transformation: string; maxBytes: number },
     ): Promise<{ data: Buffer; mimeType: string }> {
-      const url = deliveryUrl(publicId, options);
-      let res: Response;
-      try {
-        res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
-      } catch (err) {
-        const name = (err as Error).name;
-        throw name === 'TimeoutError' ? new MediaProviderError('timeout', 'Media delivery timed out') : new MediaProviderError('unavailable', 'Media delivery failed');
-      }
-      if (!res.ok) throw classifyStatus(res.status);
-      const mimeType = (res.headers.get('content-type') ?? '').split(';')[0]!.trim();
-      if (!/^(image|video)\//.test(mimeType)) throw new MediaProviderError('rejected', 'Media delivery returned an unexpected type');
-      const data = Buffer.from(await res.arrayBuffer());
-      if (data.length > options.maxBytes) throw new MediaProviderError('rejected', 'Media delivery exceeded the size limit');
-      return { data, mimeType };
+      return fetchSigned(deliveryUrl(publicId, options), options.maxBytes);
     },
 
     /** Read-only credential check (Admin API). */
@@ -192,6 +270,22 @@ export function createCloudinaryClient(config: CloudinaryConfig, logger?: Logger
       await call(api('ping'), { method: 'GET' });
     },
   };
+
+  async function fetchSigned(url: string, maxBytes: number): Promise<{ data: Buffer; mimeType: string }> {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
+    } catch (err) {
+      const name = (err as Error).name;
+      throw name === 'TimeoutError' ? new MediaProviderError('timeout', 'Media delivery timed out') : new MediaProviderError('unavailable', 'Media delivery failed');
+    }
+    if (!res.ok) throw classifyStatus(res.status);
+    const mimeType = (res.headers.get('content-type') ?? '').split(';')[0]!.trim();
+    if (!/^(image|video)\//.test(mimeType)) throw new MediaProviderError('rejected', 'Media delivery returned an unexpected type');
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length > maxBytes) throw new MediaProviderError('rejected', 'Media delivery exceeded the size limit');
+    return { data, mimeType };
+  }
 }
 
 export type CloudinaryClient = ReturnType<typeof createCloudinaryClient>;

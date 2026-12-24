@@ -329,6 +329,7 @@ export function createQueueWorker(options: WorkerOptions): QueueWorker {
   const concurrency = options.concurrency ?? 5;
   let running = true;
   let active = 0;
+  let consecutivePollFailures = 0;
   const limiterHits: number[] = [];
 
   const finish = async (job: StoredJob, state: 'completed' | 'failed', extra: Partial<StoredJob>) => {
@@ -441,12 +442,26 @@ export function createQueueWorker(options: WorkerOptions): QueueWorker {
         active += 1;
         const worked = await runOne();
         active -= 1;
+        consecutivePollFailures = 0;
         // ponytail: 1s idle poll keeps Upstash REST quota usable; drop to ~150ms if jobs need snappier pickup.
         if (!worked) await new Promise((r) => setTimeout(r, 1_000));
       } catch (err) {
         active = Math.max(0, active - 1);
-        logger.error({ queue: queueName, errName: (err as Error).name }, 'worker error');
-        await new Promise((r) => setTimeout(r, 500));
+        consecutivePollFailures += 1;
+        const delayMs = Math.min(30_000, 1_000 * 2 ** Math.min(consecutivePollFailures - 1, 5));
+        logger.error(
+          {
+            event: 'worker.error',
+            operation: 'worker.loop',
+            queue: queueName,
+            consecutiveFailures: consecutivePollFailures,
+            retryInMs: delayMs,
+            errName: (err as Error).name,
+            errMessage: (err as Error).message,
+          },
+          'worker poll failed; backing off before retry',
+        );
+        await new Promise((r) => setTimeout(r, delayMs));
       }
     }
   };

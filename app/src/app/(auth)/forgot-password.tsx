@@ -1,5 +1,5 @@
-import { ForgotPasswordScreen } from '@/src/features/auth/screens/ForgotPasswordScreen';
+import { Redirect } from 'expo-router';
 
 export default function ForgotPasswordRoute() {
-  return <ForgotPasswordScreen />;
+  return <Redirect href="/(auth)/login" />;
 }

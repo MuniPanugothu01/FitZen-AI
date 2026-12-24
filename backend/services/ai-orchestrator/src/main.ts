@@ -17,6 +17,7 @@ import { createImageProvider } from './images';
 import { loadConfig } from './config';
 import { createContextClient } from './contextClient';
 import { createFoodService } from './foodService';
+import { createHelpService } from './helpService';
 import { createProvider } from './providers';
 import { registerModels } from './models';
 import { createPlanService } from './planService';
@@ -84,10 +85,18 @@ async function main() {
     }),
   });
 
-  const app = createApp({ config, logger, conn, redis, planService, foodService, foodPhotoService, isShuttingDown });
+  const helpService = createHelpService({
+    redis,
+    provider,
+    budget: createRedisBudget({ redis, live, logger, limits: budgetLimits(config, live) }),
+    logger,
+    maxTokens: config.AI_MAX_COMPLETION_TOKENS,
+  });
+
+  const app = createApp({ config, logger, conn, redis, planService, foodService, foodPhotoService, helpService, isShuttingDown });
   server = app.listen(config.AI_PORT, config.AI_HOST, () => {
     logger.info({ host: config.AI_HOST, port: config.AI_PORT, provider: config.AI_PROVIDER }, 'ai-orchestrator listening');
-    announceAgents(logger, ['food_estimate', 'food_suggest'], provider);
+    announceAgents(logger, ['food_estimate', 'food_suggest', 'help_route', 'help_support', 'help_nutrition', 'help_workout'], provider);
   });
 }
 

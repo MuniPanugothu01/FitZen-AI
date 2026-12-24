@@ -11,6 +11,7 @@ import { DarkProgressDots } from '@/src/components/onboarding/DarkProgressDots';
 import { JourneyMetricCallout } from '@/src/components/onboarding/JourneyMetricCallout';
 import { APP_NAME } from '@/src/constants/app';
 import { colors } from '@/src/constants/colors';
+import { markIntroCompleted } from '@/src/features/onboarding/data/introStatus';
 
 const HERO = require('@/assets/images/journey/runner-hero.jpg');
 
@@ -40,7 +41,8 @@ export function JourneyScreen() {
   };
 
   const handleGetStarted = () => {
-    safePush('/(onboarding)/fitness-goal');
+    void markIntroCompleted();
+    safePush('/(auth)/login');
   };
 
   return (

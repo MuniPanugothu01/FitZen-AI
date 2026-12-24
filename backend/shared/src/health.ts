@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 
 export type HealthCheck = () => Promise<void>;
 
@@ -22,15 +22,17 @@ async function runCheck(check: HealthCheck) {
 }
 
 /**
- * `GET /health/live` — process is up.
- * `GET /health/ready` — every dependency check passes (503 otherwise).
+ * `GET /health/live` and `GET /health` — process is up.
+ * `GET /health/ready` and `GET /ready` — every dependency check passes (503 otherwise).
  */
 export function healthRouter(service: string, checks: Record<string, HealthCheck>, isShuttingDown: () => boolean) {
   const router = Router();
-  router.get('/health/live', (_req, res) => {
+  const live: RequestHandler = (_req, res) => {
     res.json({ status: 'ok', service });
-  });
-  router.get('/health/ready', async (_req, res) => {
+  };
+  router.get('/health/live', live);
+  router.get('/health', live);
+  const readyHandler: RequestHandler = async (_req, res) => {
     const entries = await Promise.all(
       Object.entries(checks).map(async ([name, check]) => [name, await runCheck(check)] as const),
     );
@@ -42,6 +44,8 @@ export function healthRouter(service: string, checks: Record<string, HealthCheck
       shuttingDown: isShuttingDown(),
       checks: results,
     });
-  });
+  };
+  router.get('/health/ready', readyHandler);
+  router.get('/ready', readyHandler);
   return router;
 }

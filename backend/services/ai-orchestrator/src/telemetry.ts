@@ -14,6 +14,10 @@ export const AGENT_IDS: Record<AgentTask, string> = {
   workout: 'workout-planner',
   food_estimate: 'food-estimator',
   food_suggest: 'food-suggester',
+  help_route: 'help-router',
+  help_support: 'help-support',
+  help_nutrition: 'help-nutrition',
+  help_workout: 'help-workout',
 };
 
 export const newRunId = () => randomUUID();

@@ -11,6 +11,7 @@ export type WorkoutVariation = {
   sets: number;
   level: string;
   image: ImageSource;
+  video?: number;
   caloriesKcal?: number;
   reps?: number;
   weightKg?: number;
@@ -35,6 +36,7 @@ const IMG = {
   cardio: require('../../../../assets/images/workout/day6-cardio-lt.jpg'),
   recovery: require('../../../../assets/images/workout/day2-recovery-lt.jpg'),
   chest: require('../../../../assets/images/workout/day1-chest-v3-lt.jpg'),
+  benchPressVideo: require('../../../../assets/images/workout/variations/bench-press.mp4'),
 };
 
 function v(
@@ -88,6 +90,17 @@ const DETAIL_BY_TITLE: Record<string, WorkoutDetailContent> = {
       'In this section, we will focus on training the chest with intermediate pressing and fly variations.',
     typeLabel: 'Strength Training',
     variations: [
+      v({
+        id: 'bench-press',
+        title: 'Bench Press',
+        sets: 3,
+        level: 'Intermediate',
+        image: IMG.chest,
+        video: IMG.benchPressVideo,
+        caloriesKcal: 480,
+        reps: 20,
+        weightKg: 40,
+      }),
       v({
         id: 'dumbbell-press',
         title: 'Dumbbell press',

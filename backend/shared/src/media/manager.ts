@@ -79,12 +79,12 @@ export function createMediaManager(deps: MediaManagerDeps) {
     try {
       await client.destroy(asset.publicId, asset.resourceType as 'image' | 'video');
       await model.updateOne({ _id: asset._id }, { $set: { status: 'deleted' } });
-      logger.info({ event: 'media.deleted', kind: asset.kind, publicId: asset.publicId }, 'media deleted');
+      logger.info({ event: 'media.deleted', operation: 'media.delete', kind: asset.kind }, 'media deleted');
       return true;
     } catch (err) {
       await model.updateOne({ _id: asset._id }, { $set: { status: 'delete_pending' }, $inc: { deleteAttempts: 1 } });
       logger.warn(
-        { event: 'media.delete_failed', kind: asset.kind, publicId: asset.publicId, errName: (err as Error).name, errKind: (err as MediaProviderError).kind },
+        { event: 'media.delete_failed', operation: 'media.delete', kind: asset.kind, errorCode: (err as MediaProviderError).kind, errName: (err as Error).name, errKind: (err as MediaProviderError).kind },
         'media delete failed; will retry',
       );
       return false;
@@ -161,7 +161,9 @@ export function createMediaManager(deps: MediaManagerDeps) {
         logger.warn(
           {
             event: 'media.upload.failed',
+            operation: 'media.upload',
             kind: input.kind,
+            errorCode: err instanceof MediaProviderError ? err.kind : 'internal',
             errName: (err as Error).name,
             errKind: err instanceof MediaProviderError ? err.kind : 'internal',
             durationMs: Date.now() - started,
@@ -170,6 +172,13 @@ export function createMediaManager(deps: MediaManagerDeps) {
         );
         if (err instanceof MediaProviderError && err.kind === 'rate_limited') {
           throw new AppError(429, 'RATE_LIMITED', 'Uploads are busy right now. Please try again in a minute.');
+        }
+        if (err instanceof MediaProviderError && err.kind === 'auth') {
+          throw new AppError(
+            503,
+            'UPSTREAM_UNAVAILABLE',
+            'Photo upload is unavailable right now. Try posting without a photo, or try again later.',
+          );
         }
         throw new AppError(503, 'UPSTREAM_UNAVAILABLE', 'Photo upload is unavailable right now. Please try again.');
       }

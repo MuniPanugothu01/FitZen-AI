@@ -1,8 +1,8 @@
 import {
   AuthSessionResponseSchema,
   MeResponseSchema,
+  OTP_LENGTH,
   ROUTES,
-  VerifyResetCodeResponseSchema,
   type AuthSessionResponse,
 } from '@fitzen/contracts';
 import { apiRequest } from './client';
@@ -10,28 +10,25 @@ import { apiRequest } from './client';
 const A = ROUTES.auth;
 
 export const authApi = {
-  register: (input: { displayName: string; email: string; password: string }) =>
-    apiRequest<{ status: 'verification_required' }>(A.register, { method: 'POST', body: input }),
-
-  verifyEmail: async (email: string, code: string): Promise<AuthSessionResponse> =>
-    AuthSessionResponseSchema.parse(await apiRequest(A.verifyEmail, { method: 'POST', body: { email, code } })),
-
-  resendVerification: (email: string) =>
-    apiRequest<{ status: 'accepted' }>(A.resendVerification, { method: 'POST', body: { email } }),
-
-  login: async (email: string, password: string): Promise<AuthSessionResponse> =>
-    AuthSessionResponseSchema.parse(await apiRequest(A.login, { method: 'POST', body: { email, password } })),
+  loginWithGoogle: async (idToken: string): Promise<AuthSessionResponse> =>
+    AuthSessionResponseSchema.parse(await apiRequest(A.google, { method: 'POST', body: { idToken } })),
 
   logout: () => apiRequest<void>(A.logout, { method: 'POST', auth: true }),
 
   me: async () => MeResponseSchema.parse(await apiRequest(A.me, { auth: true })),
 
-  forgotPassword: (email: string) =>
-    apiRequest<{ status: 'accepted' }>(A.forgotPassword, { method: 'POST', body: { email } }),
+  requestPhoneOtp: (phone: string) =>
+    apiRequest<{ status: 'accepted' }>(A.requestPhoneOtp, { method: 'POST', body: { phone } }),
 
-  verifyResetCode: async (email: string, code: string) =>
-    VerifyResetCodeResponseSchema.parse(await apiRequest(A.verifyResetCode, { method: 'POST', body: { email, code } })),
+  verifyPhoneOtp: async (phone: string, code: string): Promise<AuthSessionResponse> =>
+    AuthSessionResponseSchema.parse(await apiRequest(A.verifyPhoneOtp, { method: 'POST', body: { phone, code } })),
 
-  resetPassword: (resetToken: string, password: string) =>
-    apiRequest<void>(A.resetPassword, { method: 'POST', body: { resetToken, password } }),
+  /** Development mailbox only. The gateway hides this route outside local dev. */
+  devPhoneCode: async (phone: string): Promise<string | null> => {
+    const body = await apiRequest<{ messages?: { text?: string; kind?: string }[] }>(
+      `${ROUTES.dev.mailbox}?phone=${encodeURIComponent(phone)}`,
+    );
+    const text = body.messages?.find((m) => m.kind === 'phone_verification_code')?.text ?? '';
+    return new RegExp(`\\b(\\d{${OTP_LENGTH}})\\b`).exec(text)?.[1] ?? null;
+  },
 };

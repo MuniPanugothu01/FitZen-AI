@@ -1,4 +1,12 @@
-export type AgentTask = 'nutrition' | 'workout' | 'food_estimate' | 'food_suggest';
+export type AgentTask =
+  | 'nutrition'
+  | 'workout'
+  | 'food_estimate'
+  | 'food_suggest'
+  | 'help_route'
+  | 'help_support'
+  | 'help_nutrition'
+  | 'help_workout';
 
 export type StructuredRequest = {
   task: AgentTask;

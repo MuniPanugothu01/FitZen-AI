@@ -1,5 +1,5 @@
-import { SignUpScreen } from '@/src/features/auth/screens/SignUpScreen';
+import { Redirect } from 'expo-router';
 
 export default function SignUpRoute() {
-  return <SignUpScreen />;
+  return <Redirect href="/(auth)/login" />;
 }

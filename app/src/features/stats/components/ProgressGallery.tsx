@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -23,6 +24,8 @@ import {
   type ProgressGalleryItem,
 } from '@/src/features/stats/data/statsFeed';
 import { useTheme } from '@/src/theme/ThemeContext';
+import { mediaApi } from '@/src/lib/api/mediaApi';
+import { describeApiError } from '@/src/lib/api/errors';
 
 const GAP = 10;
 const BASE_H = 140;
@@ -31,10 +34,33 @@ const RADIUS = 18;
 /**
  * Pinterest-style masonry + swipeable lightbox sized to each photo.
  */
-export function ProgressGallery() {
+export function ProgressGallery({ reloadKey = 0 }: { reloadKey?: number }) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [items, setItems] = useState<ProgressGalleryItem[]>(PROGRESS_GALLERY);
+
+  useEffect(() => {
+    let cancelled = false;
+    mediaApi
+      .list({ category: 'progress_image', limit: 50 })
+      .then((page) => {
+        if (cancelled || page.items.length === 0) return;
+        setItems(
+          page.items.map((item) => ({
+            id: item.mediaId,
+            mediaId: item.mediaId,
+            title: item.purpose ?? 'Progress photo',
+            heightRatio: item.width && item.height ? item.height / item.width : 1.2,
+            image: { uri: item.delivery?.thumbnailUrl ?? item.delivery?.url ?? '' },
+          })),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   const contentW = Math.max(280, width - 32);
   const colW = (contentW - GAP) / 2;
@@ -45,7 +71,7 @@ export function ProgressGallery() {
     let leftH = 0;
     let rightH = 0;
 
-    for (const item of PROGRESS_GALLERY) {
+    for (const item of items) {
       const h = BASE_H * item.heightRatio;
       if (leftH <= rightH) {
         leftCol.push(item);
@@ -56,10 +82,10 @@ export function ProgressGallery() {
       }
     }
     return { left: leftCol, right: rightCol };
-  }, []);
+  }, [items]);
 
   const activeIndex = activeId
-    ? PROGRESS_GALLERY.findIndex((item) => item.id === activeId)
+    ? items.findIndex((item) => item.id === activeId)
     : -1;
 
   return (
@@ -79,6 +105,7 @@ export function ProgressGallery() {
               item={item}
               width={colW}
               onPress={() => setActiveId(item.id)}
+              onDeleted={(id) => setItems((current) => current.filter((entry) => entry.id !== id))}
             />
           ))}
         </View>
@@ -89,17 +116,19 @@ export function ProgressGallery() {
               item={item}
               width={colW}
               onPress={() => setActiveId(item.id)}
+              onDeleted={(id) => setItems((current) => current.filter((entry) => entry.id !== id))}
             />
           ))}
         </View>
       </View>
 
       <GalleryLightbox
+        items={items}
         visible={activeIndex >= 0}
         index={Math.max(0, activeIndex)}
         onClose={() => setActiveId(null)}
         onChangeIndex={(next) => {
-          const item = PROGRESS_GALLERY[next];
+          const item = items[next];
           if (item) setActiveId(item.id);
         }}
       />
@@ -111,10 +140,12 @@ function GalleryCard({
   item,
   width,
   onPress,
+  onDeleted,
 }: {
   item: ProgressGalleryItem;
   width: number;
   onPress: () => void;
+  onDeleted: (id: string) => void;
 }) {
   const { colors, isDark } = useTheme();
   const imageH = Math.round(BASE_H * item.heightRatio);
@@ -150,18 +181,42 @@ function GalleryCard({
         >
           {item.title}
         </Text>
-        <MoreHorizontal size={16} color={colors.textMuted} strokeWidth={2.2} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={item.mediaId ? 'Delete progress photo' : item.title}
+          onPress={() => {
+            if (!item.mediaId) return;
+            Alert.alert('Delete progress photo?', 'This photo will be removed from your private gallery.', [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Delete',
+                style: 'destructive',
+                onPress: () => {
+                  mediaApi
+                    .remove(item.mediaId!)
+                    .then(() => onDeleted(item.id))
+                    .catch((err: unknown) => Alert.alert('Photo not deleted', describeApiError(err)));
+                },
+              },
+            ]);
+          }}
+          hitSlop={8}
+        >
+          <MoreHorizontal size={16} color={colors.textMuted} strokeWidth={2.2} />
+        </Pressable>
       </View>
     </Pressable>
   );
 }
 
 function GalleryLightbox({
+  items,
   visible,
   index,
   onClose,
   onChangeIndex,
 }: {
+  items: ProgressGalleryItem[];
   visible: boolean;
   index: number;
   onClose: () => void;
@@ -176,9 +231,9 @@ function GalleryLightbox({
   const frameW = pageW - sidePad * 2;
   const maxStageH = Math.round(height * 0.74);
 
-  const item = PROGRESS_GALLERY[index] ?? PROGRESS_GALLERY[0];
+  const item = items[index] ?? items[0];
   const canPrev = index > 0;
-  const canNext = index < PROGRESS_GALLERY.length - 1;
+  const canNext = index < items.length - 1;
 
   /** Frame sized to each photo’s real aspect — no letterbox inside the card. */
   const frameSizeFor = (ratio: number) => {
@@ -193,11 +248,13 @@ function GalleryLightbox({
 
   const listH = useMemo(() => {
     let max = 240;
-    for (const slide of PROGRESS_GALLERY) {
-      max = Math.max(max, frameSizeFor(slide.heightRatio).h);
+    for (const slide of items) {
+      let h = Math.round(frameW * slide.heightRatio);
+      if (h > maxStageH) h = maxStageH;
+      max = Math.max(max, h);
     }
     return max;
-  }, [frameW, maxStageH]);
+  }, [frameW, maxStageH, items]);
 
   const closeBtnBg = isDark
     ? 'rgba(255,255,255,0.92)'
@@ -224,14 +281,14 @@ function GalleryLightbox({
   }, [visible, index]);
 
   const goTo = (next: number) => {
-    const clamped = Math.max(0, Math.min(PROGRESS_GALLERY.length - 1, next));
+    const clamped = Math.max(0, Math.min(items.length - 1, next));
     onChangeIndex(clamped);
     listRef.current?.scrollToIndex({ index: clamped, animated: true });
   };
 
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const next = Math.round(e.nativeEvent.contentOffset.x / pageW);
-    if (next !== index && next >= 0 && next < PROGRESS_GALLERY.length) {
+    if (next !== index && next >= 0 && next < items.length) {
       onChangeIndex(next);
     }
   };
@@ -291,7 +348,7 @@ function GalleryLightbox({
               ref={listRef}
               horizontal
               pagingEnabled
-              data={PROGRESS_GALLERY}
+              data={items}
               keyExtractor={(entry) => entry.id}
               showsHorizontalScrollIndicator={false}
               bounces
@@ -377,7 +434,7 @@ function GalleryLightbox({
           </View>
 
           <Text style={styles.lightboxCounter}>
-            {index + 1} / {PROGRESS_GALLERY.length}
+            {index + 1} / {items.length}
           </Text>
         </View>
       </View>

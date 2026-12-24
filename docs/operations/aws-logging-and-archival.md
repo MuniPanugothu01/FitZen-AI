@@ -1,6 +1,6 @@
-# AWS logging and S3 archival
+# AWS logging, monitoring and S3 log archival
 
-Status: application side **implemented and verified live** (CloudWatch write on 2026-12-11). The archival pipeline (subscription filter → Firehose → S3) is **not deployed**: it needs the manual steps below.
+Status: application CloudWatch shipping is **implemented**. This milestone uses CloudWatch for logs and monitoring only. Cloudinary remains the media store. S3 is used only if the optional log-archival stack is deployed later; it is not media storage. The archival pipeline and the monitoring alarms are **not deployed**.
 
 ```
 service (pino JSON) ──stdout──────────────────────────────▶ container / terminal
@@ -29,6 +29,14 @@ service (pino JSON) ──stdout────────────────
 - Throttling, 5xx and network errors are retried with full-jitter exponential backoff (5 attempts, at most 10 s apart). After that the batch is dropped and counted. Overflow drops are reported as a `logging.events_dropped` event plus a stderr diagnostic. The shipper's own problems go to stderr only and never include AWS error messages.
 - On SIGTERM the shutdown sequence flushes the queue last, waiting at most 5 s.
 - Redaction happens before any line leaves the process. It applies to stdout and CloudWatch alike: see `backend/shared/src/logger.ts`, and the tests in `backend/shared/test/observability.test.ts`.
+
+Structured lines include `timestamp`, `service`, `environment`, `level`, `message`, `requestId`, `correlationId`, `operation`, `durationMs`, `statusCode` and `errorCode` when those values exist. Passwords, tokens, API keys, signed URLs, Cloudinary delivery URLs and health details are redacted.
+
+### Render
+
+Render does not offer a first-party CloudWatch log drain. Production on Render therefore uses the in-process shipper (`LOG_SHIPPING=cloudwatch`, `NODE_ENV=production`). Stdout remains the fallback and is what the Render dashboard shows. Inject AWS credentials through Render environment settings only if an IAM role is unavailable. Prefer a platform IAM role or short-lived credentials. Do not put AWS keys in Expo.
+
+Every backend process on Render needs the same logging variables: gateway, auth, auth worker, profile, AI API, AI worker, social, nutrition and media.
 
 ### Alternative: let the platform ship stdout
 
@@ -145,7 +153,33 @@ The script writes only to stream `verification/<date>`, plus one Cloudinary test
 
 After deploying section 3, wait about 5 minutes and confirm that objects appear under `logs/` in the bucket.
 
-## 6. Rollback
+## 6. Monitoring
+
+Metric filters and alarms are defined in `infrastructure/aws/cloudwatch-monitoring.yaml`. They watch the existing `/fitzen/production` log group. Creating them is billable, so do not deploy the stack until that is approved.
+
+| Signal | Log event / field | Alarm intent |
+| --- | --- | --- |
+| API errors | `http.request` with `statusCode >= 500` | 5xx burst |
+| API latency | `http.request.durationMs` p95 | slow gateway/services |
+| Auth failures | `auth.login.failed`, `security.unauthenticated` | credential stuffing |
+| Redis | `redis.request_failed` | Upstash outage |
+| Workers | `job.failed`, `worker.error` | queue processing |
+| Cloudinary / media | `media.upload.failed`, `media.delete_failed`, `media.sweep_failed` | media library |
+| AI provider | `llm.request.failed`, `llm.request.timeout`, `agent.failed`, `agent.timeout` | model outage |
+| Health | `http.request` on `/health/ready` with `statusCode = 503` | process or dependency down |
+| Resources | Render/host CPU and memory metrics | instance pressure |
+
+```bash
+aws cloudformation deploy --region ap-south-1 \
+  --stack-name fitzen-cloudwatch-monitoring \
+  --template-file infrastructure/aws/cloudwatch-monitoring.yaml \
+  --parameter-overrides LogGroupName=/fitzen/production
+```
+
+Application IAM for shipping stays limited to `logs:CreateLogStream` and `logs:PutLogEvents` on `/fitzen/production`. Alarm/SNS administration is a separate operator role. Media storage credentials stay on the media services that already upload to Cloudinary; they are never given to the gateway or Expo.
+
+## 7. Rollback
 
 - Logging: set `LOG_SHIPPING=stdout` and restart. Nothing else changes, because stdout always has the full log.
+- Monitoring: `aws cloudformation delete-stack --stack-name fitzen-cloudwatch-monitoring` removes the metric filters, alarms and SNS topic. Application logs are unchanged.
 - Archival: `aws cloudformation delete-stack --stack-name fitzen-log-archival` removes the filter, stream and roles. The bucket and its objects are kept.

@@ -17,6 +17,8 @@ import { OnboardingPage } from '@/src/components/onboarding/OnboardingPage';
 import { OnboardingProgress } from '@/src/components/onboarding/OnboardingProgress';
 import { SkipButton } from '@/src/components/onboarding/SkipButton';
 import { useOnboarding } from '@/src/features/onboarding/context/OnboardingContext';
+import { markIntroCompleted } from '@/src/features/onboarding/data/introStatus';
+import { LOGIN_ROUTE } from '@/src/features/auth/utils/launchRoute';
 import {
   ONBOARDING_SLIDES,
   type OnboardingSlideData,
@@ -49,7 +51,8 @@ export function OnboardingCarouselScreen() {
 
   const finishOnboarding = useCallback(() => {
     setIntroSlideIndex(pageRef.current);
-    safePush('/(onboarding)/fitness-goal');
+    void markIntroCompleted();
+    safePush(LOGIN_ROUTE);
   }, [setIntroSlideIndex]);
 
   const syncPage = useCallback(

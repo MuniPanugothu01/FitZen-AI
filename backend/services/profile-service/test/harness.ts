@@ -17,6 +17,7 @@ export async function createProfileHarness(options: { media?: FakeCloudinary } =
     INTERNAL_AUTH_SECRET: testSecret(),
     PROFILE_FIELD_ENCRYPTION_KEY: testEncryptionKey(),
     AI_CONTEXT_SECRET: testSecret(),
+    GOOGLE_WEB_CLIENT_ID: 'test-web-client.apps.googleusercontent.com',
   } as NodeJS.ProcessEnv);
   const capture = captureLogger('profile-test');
   const conn = await connectMongo({

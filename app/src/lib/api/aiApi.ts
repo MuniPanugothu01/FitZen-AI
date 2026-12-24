@@ -1,5 +1,5 @@
 import type { ImageSource } from 'expo-image';
-import { PlanStatusResponseSchema, ROUTES } from '@fitzen/contracts';
+import { HelpChatResponseSchema, PlanStatusResponseSchema, ROUTES, type HelpChatRequest } from '@fitzen/contracts';
 import { apiRequest } from './client';
 import { getApiBaseUrl } from './config';
 
@@ -15,6 +15,11 @@ export const aiApi = {
    * carries the access token; the cache key is the path (photos never change),
    * so a refreshed token does not re-download them.
    */
+  helpChat: async (body: HelpChatRequest) =>
+    HelpChatResponseSchema.parse(
+      await apiRequest(ROUTES.ai.helpChat, { method: 'POST', auth: true, body, timeoutMs: 30_000 }),
+    ),
+
   planImageSource: (path: string, accessToken: string): ImageSource => ({
     uri: `${getApiBaseUrl()}${path}`,
     headers: { Authorization: `Bearer ${accessToken}` },

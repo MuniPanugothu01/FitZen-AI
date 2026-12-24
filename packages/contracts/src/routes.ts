@@ -5,6 +5,7 @@ export const ROUTES = {
     verifyEmail: '/v1/auth/verify-email',
     resendVerification: '/v1/auth/verify-email/resend',
     login: '/v1/auth/login',
+    google: '/v1/auth/google',
     refresh: '/v1/auth/refresh',
     logout: '/v1/auth/logout',
     logoutAll: '/v1/auth/logout-all',
@@ -13,6 +14,8 @@ export const ROUTES = {
     forgotPassword: '/v1/auth/password/forgot',
     verifyResetCode: '/v1/auth/password/verify-code',
     resetPassword: '/v1/auth/password/reset',
+    requestPhoneOtp: '/v1/auth/phone/request',
+    verifyPhoneOtp: '/v1/auth/phone/verify',
   },
   onboarding: {
     submit: '/v1/onboarding',
@@ -22,6 +25,7 @@ export const ROUTES = {
   profile: {
     me: '/v1/profile',
     avatar: '/v1/profile/avatar',
+    googleAvatar: '/v1/profile/avatar/google',
   },
   ai: {
     plan: '/v1/ai/plan',
@@ -31,6 +35,7 @@ export const ROUTES = {
     foodSuggest: '/v1/ai/food/suggest',
     /** `?name=` — shared photo for a food name (JPEG/PNG), 404 when none is found. */
     foodPhoto: '/v1/ai/food/photo',
+    helpChat: '/v1/ai/help/chat',
   },
   nutrition: {
     day: '/v1/nutrition/day',
@@ -41,6 +46,13 @@ export const ROUTES = {
     favorites: '/v1/nutrition/favorites',
     favorite: '/v1/nutrition/favorites/:key',
     foodSearch: '/v1/nutrition/foods/search',
+  },
+  media: {
+    uploadIntents: '/v1/media/upload-intents',
+    confirmUpload: '/v1/media/confirm-upload',
+    list: '/v1/media',
+    item: '/v1/media/:mediaId',
+    access: '/v1/media/:mediaId/access',
   },
   social: {
     me: '/v1/social/me',
@@ -64,5 +76,9 @@ export const ROUTES = {
 export const INTERNAL_ROUTES = {
   profile: {
     aiContext: '/internal/v1/users/:userId/ai-context',
+  },
+  media: {
+    access: '/internal/v1/users/:userId/media/:mediaId/access',
+    purge: '/internal/v1/users/:userId/media',
   },
 } as const;

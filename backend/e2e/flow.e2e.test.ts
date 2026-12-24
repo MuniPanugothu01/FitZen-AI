@@ -1,6 +1,6 @@
 /**
  * End-to-end acceptance flow through the public gateway only:
- * register -> verification code (worker + dev mailbox) -> verify -> onboarding
+ * phone code (worker + dev mailbox) -> verify -> onboarding
  * status -> draft -> submit -> profile -> "close and reopen" (refresh with the
  * stored refresh token) -> profile still available -> logout.
  */
@@ -100,27 +100,27 @@ async function api(method: string, path: string, options: { body?: unknown; toke
 }
 
 describe('Phase 1 acceptance flow (through the gateway)', () => {
-  const email = `e2e-${Date.now()}@example.com`;
-  const password = 'e2e-strong-password';
+  const phone = `+9195${String(Date.now()).slice(-8)}`;
   let accessToken = '';
   let refreshToken = '';
+  let userId = '';
 
-  it('registers and verifies the email using the queued verification code', async () => {
-    const reg = await api('POST', ROUTES.auth.register, { body: { displayName: 'E2E User', email, password } });
-    expect(reg.status).toBe(202);
+  it('signs in with the development phone code', async () => {
+    const requested = await api('POST', ROUTES.auth.requestPhoneOtp, { body: { phone } });
+    expect(requested.status).toBe(202);
 
     const mailbox = await waitFor(async () => {
-      const res = await api('GET', `${ROUTES.dev.mailbox}?email=${encodeURIComponent(email)}`);
+      const res = await api('GET', `${ROUTES.dev.mailbox}?phone=${encodeURIComponent(phone)}`);
       return res.status === 200 && res.body.messages.length > 0 ? res.body : null;
     });
     expect(mailbox.delivered).toBe(false);
-    const code = /\b(\d{4})\b/.exec(mailbox.messages[0].text)![1];
+    const code = /\b(\d{6})\b/.exec(mailbox.messages[0].text)![1];
 
-    const verified = await api('POST', ROUTES.auth.verifyEmail, { body: { email, code } });
+    const verified = await api('POST', ROUTES.auth.verifyPhoneOtp, { body: { phone, code } });
     expect(verified.status).toBe(200);
-    expect(verified.body.user.emailVerified).toBe(true);
     accessToken = verified.body.tokens.accessToken;
     refreshToken = verified.body.tokens.refreshToken;
+    userId = verified.body.user.id;
   });
 
   it('reports onboarding as not completed and saves a draft', async () => {
@@ -163,7 +163,7 @@ describe('Phase 1 acceptance flow (through the gateway)', () => {
     refreshToken = refreshed.body.tokens.refreshToken;
 
     const me = await api('GET', ROUTES.auth.me, { token: accessToken });
-    expect(me.body.user.email).toBe(email);
+    expect(me.body.user.id).toBe(userId);
 
     const status = await api('GET', ROUTES.onboarding.status, { token: accessToken });
     expect(status.body).toMatchObject({ completed: true, hasDraft: false });

@@ -133,6 +133,19 @@ Supersedes the original "modular monolith plus worker" proposal.
 - The app shows a photo only when one exists; otherwise the meal card keeps
   its default photo.
 
+## ADR-015 Media library service with signed Cloudinary uploads (Accepted)
+
+- **Context:** personal meal, progress and workout media needs private storage
+  without putting binaries in MongoDB or Cloudinary secrets in the Expo app.
+- **Decision:** add independently deployable `media-service` on port 4006 with
+  database `fitzen_media`. The app requests a signed upload intent, uploads
+  directly to Cloudinary, then confirms. Profile avatars and social post photos
+  keep their existing owning services and routes.
+- **Consequences:** one more process and database; gateway stays a proxy.
+  Authenticated Cloudinary delivery URLs are minted per request and not stored.
+- **Rejected:** routing video bytes through the gateway; storing files on disk;
+  giving the AI orchestrator a media-library credential.
+
 ## ADR-010 Hosting provider and region (Deferred to Phase 9)
 
 - Shortlist: Render, Railway, Fly.io, AWS ECS Fargate, GCP Cloud Run; MongoDB

@@ -14,9 +14,10 @@ import {
   type RedisClient,
 } from '@fitzen/backend-shared';
 import { INTERNAL_AUDIENCE, type AiConfig } from './config';
-import { foodRoutes, planRoutes } from './routes';
+import { foodRoutes, helpRoutes, planRoutes } from './routes';
 import type { FoodPhotoService } from './foodPhotoService';
 import type { FoodService } from './foodService';
+import type { HelpService } from './helpService';
 import type { PlanService } from './planService';
 
 export type AppDeps = {
@@ -27,6 +28,7 @@ export type AppDeps = {
   planService: PlanService;
   foodService: FoodService;
   foodPhotoService: FoodPhotoService;
+  helpService: HelpService;
   isShuttingDown: () => boolean;
 };
 
@@ -44,6 +46,7 @@ export function createApp(deps: AppDeps) {
   app.use(requireInternalAuth({ secret: config.INTERNAL_AUTH_SECRET, audience: INTERNAL_AUDIENCE }));
   app.use(planRoutes(deps.planService));
   app.use(foodRoutes(deps.foodService, deps.foodPhotoService));
+  app.use(helpRoutes(deps.helpService));
   app.use(notFoundHandler);
   app.use(errorHandler(logger));
   return app;

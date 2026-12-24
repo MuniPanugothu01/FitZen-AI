@@ -30,11 +30,7 @@ export function FitnessGoalScreen() {
   };
 
   const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    safePush('/(onboarding)/welcome');
+    if (router.canGoBack()) router.back();
   };
 
   const handleNext = () => {

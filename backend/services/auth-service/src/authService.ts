@@ -12,10 +12,12 @@ import type {
   LoginRequest,
   PublicUser,
   RegisterRequest,
+  PhoneOnlyRequest,
 } from '@fitzen/contracts';
 import type { AuthConfig } from './config';
 import {
   emailRateKey,
+  generateOtp,
   getDummyHash,
   hashOtp,
   hashPassword,
@@ -28,9 +30,12 @@ import {
 import {
   SendAccountExistsNoticeJob,
   SendPasswordResetCodeJob,
+  SendPhoneCodeJob,
   SendVerificationCodeJob,
   minuteBucket,
 } from './jobs';
+import { verifyGoogleIdToken } from './googleToken';
+import { checkPhoneVerification, startPhoneVerification, twilioVerifyConfigured } from './twilioVerify';
 import type { AuthModels, UserDoc } from './models';
 import { newRefreshToken, parseRefreshToken, signAccessToken, type TokenSettings } from './tokens';
 
@@ -44,7 +49,7 @@ export type AuthDeps = {
 };
 
 type UserRecord = UserDoc & { _id: Types.ObjectId; createdAt: Date };
-type OtpPurpose = 'verify_email' | 'reset_password';
+type OtpPurpose = 'verify_email' | 'reset_password' | 'verify_phone';
 
 const SEND_COOLDOWN_SEC = 60;
 const SENDS_PER_HOUR = 5;
@@ -62,7 +67,7 @@ const rateLimited = () =>
 export function toPublicUser(user: UserRecord): PublicUser {
   return {
     id: user._id.toHexString(),
-    email: user.email,
+    email: user.email ?? '',
     displayName: user.displayName,
     emailVerified: Boolean(user.emailVerifiedAt),
     createdAt: user.createdAt.toISOString(),
@@ -71,7 +76,7 @@ export function toPublicUser(user: UserRecord): PublicUser {
 
 export function createAuthService(deps: AuthDeps) {
   const { config, models, redis, producer, tokens, logger } = deps;
-  const { User, Session, Otp } = models;
+  const { User, Session, Otp, DevMail } = models;
 
   async function revokeInCache(sessionIds: string[]) {
     try {
@@ -88,7 +93,7 @@ export function createAuthService(deps: AuthDeps) {
    * stay identical.
    */
   async function queueEmail(
-    kind: 'verify' | 'reset' | 'exists',
+    kind: 'verify' | 'reset' | 'exists' | 'phone',
     userId: string,
   ): Promise<void> {
     const cooldown = await consumeRateLimit(redis, `send-cooldown:${kind}:${userId}`, 1, SEND_COOLDOWN_SEC);
@@ -100,7 +105,9 @@ export function createAuthService(deps: AuthDeps) {
         ? SendVerificationCodeJob
         : kind === 'reset'
           ? SendPasswordResetCodeJob
-          : SendAccountExistsNoticeJob;
+          : kind === 'phone'
+            ? SendPhoneCodeJob
+            : SendAccountExistsNoticeJob;
     await producer.add(definition, { userId, bucket: minuteBucket() });
   }
 
@@ -134,6 +141,61 @@ export function createAuthService(deps: AuthDeps) {
     return (await User.findOne({ email }).lean()) as UserRecord | null;
   }
 
+  async function findUserByPhone(phone: string) {
+    return (await User.findOne({ phone }).lean()) as UserRecord | null;
+  }
+
+  function phoneAuthEnabled() {
+    return (
+      twilioVerifyConfigured(config) ||
+      (config.TWILIO_VERIFY_BYPASS_ENABLED && config.NODE_ENV !== 'production') ||
+      (config.NODE_ENV !== 'production' && config.ENABLE_DEV_MAILBOX)
+    );
+  }
+
+  function devPhoneMailbox() {
+    return config.NODE_ENV !== 'production' && config.ENABLE_DEV_MAILBOX;
+  }
+
+  /** Local code used only when development cannot hand the SMS to Twilio. */
+  async function issueDevPhoneCode(user: UserRecord) {
+    const code = generateOtp();
+    await Otp.deleteMany({ userId: user._id, purpose: 'verify_phone', consumedAt: null });
+    await Otp.create({
+      userId: user._id,
+      purpose: 'verify_phone',
+      codeHash: hashOtp(config.OTP_HASH_SECRET, code),
+      expiresAt: new Date(Date.now() + config.OTP_TTL_MIN * 60_000),
+    });
+    if (!user.phone) return;
+    await DevMail.create({
+      to: user.phone,
+      subject: 'FitZen phone verification code',
+      text: `Your FitZen code is ${code}. It expires in ${config.OTP_TTL_MIN} minutes.`,
+      kind: 'phone_verification_code',
+    });
+  }
+
+  async function localPhoneCodePending(phone: string) {
+    if (!devPhoneMailbox()) return false;
+    const user = await findUserByPhone(phone);
+    if (!user) return false;
+    const latest = await Otp.findOne({
+      userId: user._id,
+      purpose: 'verify_phone',
+      consumedAt: null,
+      expiresAt: { $gt: new Date() },
+    }).lean();
+    return Boolean(latest);
+  }
+
+  async function phoneSendAllowed(userId: string) {
+    const cooldown = await consumeRateLimit(redis, `send-cooldown:phone:${userId}`, 1, SEND_COOLDOWN_SEC);
+    if (!cooldown.allowed) return false;
+    const hourly = await consumeRateLimit(redis, `send-hourly:${userId}`, SENDS_PER_HOUR, 3600);
+    return hourly.allowed;
+  }
+
   /**
    * Checks a code with a per-code attempt limit. The attempt counter is
    * incremented atomically before comparing so parallel guesses cannot exceed
@@ -148,7 +210,7 @@ export function createAuthService(deps: AuthDeps) {
     );
     if (!throttle.allowed) throw rateLimited();
 
-    const user = await findUserByEmail(email);
+    const user = purpose === 'verify_phone' ? await findUserByPhone(email) : await findUserByEmail(email);
     const candidateHash = hashOtp(config.OTP_HASH_SECRET, code);
     if (!user) throw invalidCode();
 
@@ -251,6 +313,123 @@ export function createAuthService(deps: AuthDeps) {
       const session = await issueSession(user, userAgent);
       logger.info({ event: 'auth.login.succeeded', userId: user._id.toHexString() }, 'login succeeded');
       return session;
+    },
+
+    async loginWithGoogle(idToken: string, userAgent: string | null) {
+      const webClientId = config.GOOGLE_WEB_CLIENT_ID?.trim();
+      if (!webClientId) {
+        throw new AppError(503, 'UPSTREAM_UNAVAILABLE', 'Google sign-in is not available yet.');
+      }
+      let identity;
+      try {
+        identity = await verifyGoogleIdToken(idToken, webClientId);
+      } catch {
+        throw new AppError(401, 'INVALID_CREDENTIALS', 'Google sign-in could not be verified.');
+      }
+
+      let user =
+        ((await User.findOne({ googleId: identity.sub }).lean()) as UserRecord | null) ??
+        (await findUserByEmail(identity.email));
+      if (user && user.status !== 'active') {
+        throw new AppError(401, 'INVALID_CREDENTIALS', 'Google sign-in could not be verified.');
+      }
+      if (!user) {
+        try {
+          const created = await User.create({
+            email: identity.email,
+            googleId: identity.sub,
+            displayName: identity.name.slice(0, 60),
+            passwordHash: await hashPassword(randomToken()),
+            emailVerifiedAt: new Date(),
+          });
+          user = created.toObject() as UserRecord;
+        } catch (err) {
+          if ((err as { code?: number }).code !== 11000) throw err;
+          user = (await findUserByEmail(identity.email)) ?? ((await User.findOne({ googleId: identity.sub }).lean()) as UserRecord | null);
+          if (!user) throw err;
+        }
+      } else if (user.googleId !== identity.sub || !user.emailVerifiedAt) {
+        await User.updateOne(
+          { _id: user._id },
+          { $set: { googleId: identity.sub, emailVerifiedAt: user.emailVerifiedAt ?? new Date() } },
+        );
+        user = { ...user, googleId: identity.sub, emailVerifiedAt: user.emailVerifiedAt ?? new Date() };
+      }
+
+      const session = await issueSession(user, userAgent);
+      logger.info({ event: 'auth.google.succeeded', userId: user._id.toHexString() }, 'google login succeeded');
+      return session;
+    },
+
+    async requestPhoneOtp(input: PhoneOnlyRequest) {
+      if (!phoneAuthEnabled()) {
+        throw new AppError(503, 'PHONE_AUTH_UNAVAILABLE', 'Phone sign-in is not available yet. Please continue with Google.');
+      }
+      let user = await findUserByPhone(input.phone);
+      if (!user) {
+        try {
+          const created = await User.create({
+            phone: input.phone,
+            displayName: 'FitZen user',
+            passwordHash: await hashPassword(randomToken()),
+          });
+          user = created.toObject() as UserRecord;
+        } catch (err) {
+          if ((err as { code?: number }).code !== 11000) throw err;
+          user = await findUserByPhone(input.phone);
+          if (!user) throw err;
+        }
+      }
+      if (user.status === 'active') {
+        if (twilioVerifyConfigured(config) && !config.TWILIO_VERIFY_BYPASS_ENABLED) {
+          if (await phoneSendAllowed(user._id.toHexString())) {
+            try {
+              await startPhoneVerification(config, input.phone);
+              await Otp.deleteMany({ userId: user._id, purpose: 'verify_phone', consumedAt: null });
+            } catch (err) {
+              if (!devPhoneMailbox()) throw err;
+              logger.warn(
+                { event: 'auth.phone.twilio_failed', userId: user._id.toHexString(), errName: (err as Error).name },
+                'twilio could not send the phone code; using the development mailbox',
+              );
+              await issueDevPhoneCode(user);
+            }
+          }
+        } else if (!config.TWILIO_VERIFY_BYPASS_ENABLED) {
+          await queueEmail('phone', user._id.toHexString());
+        }
+      }
+      return { status: 'accepted' as const };
+    },
+
+    async verifyPhoneOtp(phone: string, code: string, userAgent: string | null) {
+      if (!phoneAuthEnabled()) {
+        throw new AppError(503, 'PHONE_AUTH_UNAVAILABLE', 'Phone sign-in is not available yet. Please continue with Google.');
+      }
+      const bypass =
+        config.TWILIO_VERIFY_BYPASS_ENABLED &&
+        config.NODE_ENV !== 'production' &&
+        code === config.TWILIO_VERIFY_BYPASS_CODE;
+      let user: UserRecord;
+      if (bypass) {
+        const found = await findUserByPhone(phone);
+        if (!found) throw invalidCode();
+        user = found;
+      } else if (await localPhoneCodePending(phone)) {
+        user = (await checkCode(phone, 'verify_phone', code)).user;
+      } else if (twilioVerifyConfigured(config)) {
+        const throttle = await consumeRateLimit(redis, `code-check:verify_phone:${phone}`, CODE_CHECKS_PER_15_MIN, 900);
+        if (!throttle.allowed) throw rateLimited();
+        const found = await findUserByPhone(phone);
+        if (!found || !(await checkPhoneVerification(config, phone, code))) throw invalidCode();
+        user = found;
+      } else {
+        user = (await checkCode(phone, 'verify_phone', code)).user;
+      }
+      if (user.status !== 'active') throw invalidCode();
+      const verifiedAt = user.phoneVerifiedAt ?? new Date();
+      await User.updateOne({ _id: user._id }, { $set: { phoneVerifiedAt: verifiedAt } });
+      return issueSession({ ...user, phoneVerifiedAt: verifiedAt }, userAgent);
     },
 
     /**

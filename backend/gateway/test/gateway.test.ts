@@ -28,7 +28,8 @@ const redis = createRedis(TEST_UPSTASH_ENV, { logger, name: 'gateway-test' });
 const IMAGE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0xc3]);
 
 let seen: Seen[] = [];
-let mode: 'ok' | 'slow' | 'internal-auth-error' | 'html-500' = 'ok';
+let mode: 'ok' | 'slow' | 'internal-auth-error' | 'html-500' | 'flaky-get' = 'ok';
+let flakyGets = 0;
 const servers: Server[] = [];
 
 function stubUpstream(name: string) {
@@ -38,6 +39,13 @@ function stubUpstream(name: string) {
     seen.push({ method: req.method, path: req.originalUrl, headers: req.headers, body: req.body });
     if (req.path === '/health/ready') return res.json({ status: 'ready' });
     if (mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 1_500));
+    if (mode === 'flaky-get' && req.method === 'GET') {
+      flakyGets += 1;
+      if (flakyGets === 1) {
+        req.socket.destroy();
+        return;
+      }
+    }
     if (mode === 'internal-auth-error') {
       res.setHeader(INTERNAL_AUTH_ERROR_HEADER, '1');
       return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Invalid internal credentials.' } });
@@ -83,10 +91,12 @@ beforeAll(async () => {
   const aiUrl = await stubUpstream('ai');
   const socialUrl = await stubUpstream('social');
   const nutritionUrl = await stubUpstream('nutrition');
+  const mediaUrl = await stubUpstream('media');
   const config = loadConfig({
     AI_ORCHESTRATOR_URL: aiUrl,
     SOCIAL_SERVICE_URL: socialUrl,
     NUTRITION_SERVICE_URL: nutritionUrl,
+    MEDIA_SERVICE_URL: mediaUrl,
     NODE_ENV: 'test',
     ...TEST_UPSTASH_ENV,
     JWT_PUBLIC_KEY: keys.publicPem,
@@ -110,15 +120,16 @@ afterAll(async () => {
 beforeEach(async () => {
   seen = [];
   mode = 'ok';
+  flakyGets = 0;
   await resetRateLimits(redis);
 });
 
 describe('routing', () => {
   it('forwards public auth routes to the auth service', async () => {
-    const res = await request(app).post(ROUTES.auth.login).send({ email: 'a@example.com', password: 'x' });
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).send({ phone: '+919876543210' });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ upstream: 'auth' });
-    expect(seen[0]).toMatchObject({ method: 'POST', path: ROUTES.auth.login, body: { email: 'a@example.com', password: 'x' } });
+    expect(seen[0]).toMatchObject({ method: 'POST', path: ROUTES.auth.requestPhoneOtp, body: { phone: '+919876543210' } });
   });
 
   it('forwards profile routes to the profile service', async () => {
@@ -145,6 +156,17 @@ describe('routing', () => {
     expect(seen.at(-1)?.headers['idempotency-key']).toBe('abcdefghijklmnop1234');
   });
 
+  it('forwards media library routes to the media service', async () => {
+    const token = await accessToken();
+    const anonymous = await request(app).post(ROUTES.media.uploadIntents).send({ category: 'meal_image' });
+    expect(anonymous.status).toBe(401);
+    const res = await request(app)
+      .post(ROUTES.media.uploadIntents)
+      .set('authorization', `Bearer ${token}`)
+      .send({ category: 'meal_image', mimeType: 'image/jpeg', fileSize: 20 });
+    expect(res.body).toEqual({ upstream: 'media' });
+  });
+
   it('forwards nutrition routes to the nutrition service and food AI routes to the orchestrator', async () => {
     const auth = { authorization: `Bearer ${await accessToken()}` };
     expect((await request(app).get(`${ROUTES.nutrition.day}?date=2026-12-11`).set(auth)).body).toEqual({ upstream: 'nutrition' });
@@ -153,6 +175,7 @@ describe('routing', () => {
     expect((await request(app).post(ROUTES.ai.foodEstimate).set(auth).send({ text: '2 idli' })).body).toEqual({ upstream: 'ai' });
     expect((await request(app).get(ROUTES.nutrition.day)).status).toBe(401);
     expect((await request(app).post(ROUTES.ai.foodSuggest).send({ slot: 'lunch' })).status).toBe(401);
+    expect((await request(app).post(ROUTES.ai.helpChat).send({ message: 'hello' })).status).toBe(401);
   });
 
   it('relays meal images byte-for-byte with their cache headers, only with a valid token', async () => {
@@ -169,7 +192,7 @@ describe('routing', () => {
 
   it('returns 404 for unknown routes and methods without contacting services', async () => {
     expect((await request(app).get('/v1/internal/users')).status).toBe(404);
-    expect((await request(app).get(ROUTES.auth.login)).status).toBe(404);
+    expect((await request(app).get(ROUTES.auth.requestPhoneOtp)).status).toBe(404);
     expect((await request(app).delete(ROUTES.profile.me).set('authorization', `Bearer ${await accessToken()}`)).status).toBe(404);
     expect(seen).toHaveLength(0);
   });
@@ -179,7 +202,7 @@ describe('routing', () => {
   });
 
   it('does not pass internal upstream headers back to clients', async () => {
-    const res = await request(app).post(ROUTES.auth.login).send({});
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).send({});
     expect(res.headers['x-upstream-secret']).toBeUndefined();
   });
 });
@@ -258,7 +281,7 @@ describe('internal service authentication', () => {
   it('strips spoofed identity headers from clients', async () => {
     const spoofed = await new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject('victim').sign(new TextEncoder().encode('x'.repeat(40)));
     await request(app)
-      .post(ROUTES.auth.login)
+      .post(ROUTES.auth.requestPhoneOtp)
       .set(INTERNAL_AUTH_HEADER, spoofed)
       .set('x-user-id', 'victim')
       .set('x-forwarded-for', '1.2.3.4')
@@ -274,7 +297,7 @@ describe('internal service authentication', () => {
 
   it('maps rejected internal credentials to 502 instead of signing the user out', async () => {
     mode = 'internal-auth-error';
-    const res = await request(app).post(ROUTES.auth.login).send({});
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).send({});
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('UPSTREAM_UNAVAILABLE');
   });
@@ -282,14 +305,14 @@ describe('internal service authentication', () => {
 
 describe('request ids, limits and failures', () => {
   it('generates request ids and ignores client-supplied ones', async () => {
-    const res = await request(app).post(ROUTES.auth.login).set('x-request-id', 'attacker-chosen-id').send({});
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).set('x-request-id', 'attacker-chosen-id').send({});
     expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
     expect(seen[0].headers['x-request-id']).toBe(res.headers['x-request-id']);
   });
 
   it('starts its own trace instead of trusting a client traceparent, and forwards it upstream', async () => {
     const spoofed = `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`;
-    const res = await request(app).post(ROUTES.auth.login).set('traceparent', spoofed).send({});
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).set('traceparent', spoofed).send({});
     expect(res.status).toBe(200);
     const forwarded = String(seen[0].headers.traceparent);
     expect(forwarded).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
@@ -297,15 +320,15 @@ describe('request ids, limits and failures', () => {
   });
 
   it('rate-limits credential endpoints per IP', async () => {
-    for (let i = 0; i < 5; i++) await request(app).post(ROUTES.auth.login).send({}).expect(200);
-    const res = await request(app).post(ROUTES.auth.login).send({});
+    for (let i = 0; i < 5; i++) await request(app).post(ROUTES.auth.requestPhoneOtp).send({}).expect(200);
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).send({});
     expect(res.status).toBe(429);
     expect(res.body.error.code).toBe('RATE_LIMITED');
     expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
   });
 
   it('rejects oversized bodies', async () => {
-    const res = await request(app).post(ROUTES.auth.register).send({ displayName: 'x'.repeat(200_000) });
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).send({ phone: 'x'.repeat(200_000) });
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
     expect(seen).toHaveLength(0);
@@ -333,20 +356,20 @@ describe('request ids, limits and failures', () => {
   });
 
   it('rejects malformed JSON', async () => {
-    const res = await request(app).post(ROUTES.auth.login).set('content-type', 'application/json').send('{"email":');
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).set('content-type', 'application/json').send('{"email":');
     expect(res.status).toBe(400);
   });
 
   it('times out slow upstreams with 504', async () => {
     mode = 'slow';
-    const res = await request(app).post(ROUTES.auth.login).send({});
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).send({});
     expect(res.status).toBe(504);
     expect(res.body.error.code).toBe('UPSTREAM_TIMEOUT');
   });
 
   it('hides non-JSON upstream errors', async () => {
     mode = 'html-500';
-    const res = await request(app).post(ROUTES.auth.login).send({});
+    const res = await request(app).post(ROUTES.auth.requestPhoneOtp).send({});
     expect(res.status).toBe(502);
     expect(JSON.stringify(res.body)).not.toContain('stack trace');
   });
@@ -361,7 +384,7 @@ describe('request ids, limits and failures', () => {
     } as NodeJS.ProcessEnv);
     const verifier = await createVerifier(config.JWT_PUBLIC_KEY, config.JWT_ISSUER, config.JWT_AUDIENCE);
     const downApp = createGatewayApp({ config, logger, redis, verifier, isShuttingDown: () => false });
-    const res = await request(downApp).post(ROUTES.auth.login).send({});
+    const res = await request(downApp).post(ROUTES.auth.requestPhoneOtp).send({});
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('UPSTREAM_UNAVAILABLE');
     const ready = await request(downApp).get('/health/ready');
@@ -372,6 +395,42 @@ describe('request ids, limits and failures', () => {
   it('reports health', async () => {
     await request(app).get('/health/live').expect(200);
     const ready = await request(app).get('/health/ready').expect(200);
-    expect(ready.body.checks).toEqual({ redis: 'ok', auth: 'ok', profile: 'ok' });
+    expect(ready.body.checks).toEqual({ redis: 'ok', auth: 'ok', profile: 'ok', ai: 'ok', social: 'ok', nutrition: 'ok', media: 'ok' });
+    await request(app).get('/health').expect(200);
+    await request(app).get('/ready').expect(200);
+  });
+
+  it('retries a failed GET once and does not retry POST', async () => {
+    mode = 'flaky-get';
+    const token = await accessToken();
+    const res = await request(app).get(ROUTES.auth.me).set('authorization', `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(flakyGets).toBe(2);
+
+    seen = [];
+    mode = 'slow';
+    const post = await request(app).post(ROUTES.auth.requestPhoneOtp).send({});
+    expect(post.status).toBe(504);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('fails closed when Redis cannot count requests', async () => {
+    const broken = {
+      ...redis,
+      incr: async () => {
+        throw new Error('redis down');
+      },
+    };
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      ...TEST_UPSTASH_ENV,
+      JWT_PUBLIC_KEY: keys.publicPem,
+      INTERNAL_AUTH_SECRET: secret,
+    } as NodeJS.ProcessEnv);
+    const verifier = await createVerifier(config.JWT_PUBLIC_KEY, config.JWT_ISSUER, config.JWT_AUDIENCE);
+    const closedApp = createGatewayApp({ config, logger, redis: broken, verifier, isShuttingDown: () => false });
+    const res = await request(closedApp).post(ROUTES.auth.requestPhoneOtp).send({});
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('UPSTREAM_UNAVAILABLE');
   });
 });

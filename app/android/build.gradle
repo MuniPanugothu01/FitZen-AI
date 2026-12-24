@@ -17,8 +17,6 @@ allprojects {
   repositories {
     google()
     mavenCentral()
-    // Explicit mirror helps when repo.maven.apache.org DNS flakes on Windows.
-    maven { url 'https://repo1.maven.org/maven2/' }
     maven { url 'https://www.jitpack.io' }
   }
 }

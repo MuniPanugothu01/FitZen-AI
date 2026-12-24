@@ -18,7 +18,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackButton } from '@/src/components/onboarding/BackButton';
 import { colors } from '@/src/constants/colors';
 import { useAuth } from '@/src/features/auth/context/AuthContext';
-import { authFlowMemory } from '@/src/features/auth/data/authFlowMemory';
 import { useOnboarding } from '@/src/features/onboarding/context/OnboardingContext';
 import { FITNESS_GOALS } from '@/src/features/onboarding/data/goals';
 import { markOnboardingCompleted } from '@/src/features/onboarding/data/onboardingStatusCache';
@@ -31,7 +30,6 @@ import {
   SUMMARY_WORKOUTS,
 } from '@/src/features/onboarding/data/summaryPlan';
 import { toOnboardingPayload } from '@/src/features/onboarding/utils/onboardingPayload';
-import { getOnboardingSummaryRows } from '@/src/features/onboarding/utils/onboardingSummary';
 
 /**
  * You're All Set — premium reference layout (image behind text).
@@ -58,14 +56,13 @@ export function AllSetScreen() {
     : GOAL_SUMMARY;
   const heroHeight = Math.round(frameWidth * 0.38);
   const result = toOnboardingPayload(answers);
-  const profileRows = getOnboardingSummaryRows(answers);
 
   const handleBack = () => {
     if (router.canGoBack()) {
       router.back();
       return;
     }
-    safePush('/(onboarding)/preferences');
+    safePush('/(onboarding)/health-conditions');
   };
 
   // Opens the dashboard only after PUT /v1/onboarding succeeds.
@@ -76,8 +73,6 @@ export function AllSetScreen() {
       return;
     }
     if (!user) {
-      // Answers stay in the local draft and are adopted by the new account.
-      authFlowMemory.setReturnAfterAuth('/(onboarding)/all-set');
       safePush('/(auth)/login');
       return;
     }
@@ -109,11 +104,9 @@ export function AllSetScreen() {
 
   const statusText = submitting
     ? 'Saving your profile…'
-    : !user
-      ? 'Sign in or create an account to save your plan.'
-      : draftSyncStatus === 'offline'
-        ? 'Offline — your answers are kept on this device.'
-        : null;
+    : draftSyncStatus === 'offline'
+      ? 'Offline — your answers are kept on this device.'
+      : null;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.black }]}>
@@ -197,27 +190,12 @@ export function AllSetScreen() {
             </View>
           </Pressable>
 
-          <Text style={styles.summaryHeading}>Your Profile</Text>
           {!result.ok && !submitted ? (
             <Text style={styles.missingText}>
               Still missing: {result.issues.map((i) => i.label).join(', ')}. Tap
               Next to complete it.
             </Text>
           ) : null}
-          <View style={styles.profileCard}>
-            {profileRows.map((row, index) => (
-              <View
-                key={row.label}
-                style={[
-                  styles.profileRow,
-                  index > 0 && styles.profileRowBorder,
-                ]}
-              >
-                <Text style={styles.profileLabel}>{row.label}</Text>
-                <Text style={styles.profileValue}>{row.value}</Text>
-              </View>
-            ))}
-          </View>
 
           <Text style={styles.summaryHeading}>Summary</Text>
           <Text style={styles.summarySub}>
@@ -399,43 +377,11 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
   },
   missingText: {
-    marginTop: 8,
+    marginTop: 16,
     color: '#FF8A80',
     fontSize: 13,
     lineHeight: 19,
     fontFamily: 'Inter_400Regular',
-  },
-  profileCard: {
-    marginTop: 14,
-    borderRadius: 20,
-    backgroundColor: '#141414',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    paddingHorizontal: 16,
-  },
-  profileRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingVertical: 11,
-  },
-  profileRowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.06)',
-  },
-  profileLabel: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: 13,
-    lineHeight: 18,
-    fontFamily: 'Inter_400Regular',
-  },
-  profileValue: {
-    flex: 1,
-    textAlign: 'right',
-    color: colors.white,
-    fontSize: 13,
-    lineHeight: 18,
-    fontFamily: 'Inter_600SemiBold',
   },
   summaryHeading: {
     marginTop: 32,

@@ -330,29 +330,55 @@ function buffered(client: RedisClient): RedisPipeline {
 function upstashClient(url: string, token: string, logger: Logger, name: string): RedisClient {
   const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 
+  const commandName = (args: RedisArg[]) => String(args[0] ?? 'unknown').toUpperCase();
+
   const run = async (args: RedisArg[]): Promise<unknown> => {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(args),
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) throw new Error(`Upstash HTTP ${response.status}`);
-    const payload = (await response.json()) as { result?: unknown; error?: string };
-    if (payload.error) throw new Error(payload.error);
-    return payload.result ?? null;
+    const started = Date.now();
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(args),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!response.ok) {
+        const detail = (await response.text().catch(() => '')).slice(0, 180);
+        throw new Error(detail ? `Upstash HTTP ${response.status}: ${detail}` : `Upstash HTTP ${response.status}`);
+      }
+      const payload = (await response.json()) as { result?: unknown; error?: string };
+      if (payload.error) throw new Error(payload.error);
+      return payload.result ?? null;
+    } catch (err) {
+      logger.warn(
+        { event: 'redis.request_failed', operation: commandName(args), client: name, durationMs: Date.now() - started, errName: (err as Error).name, errMessage: (err as Error).message },
+        'redis request failed',
+      );
+      throw err;
+    }
   };
 
   const pipelineRun = async (commands: RedisArg[][]): Promise<[Error | null, unknown][]> => {
-    const response = await fetch(`${url}/pipeline`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(commands),
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) throw new Error(`Upstash HTTP ${response.status}`);
-    const payload = (await response.json()) as { result?: unknown; error?: string }[];
-    return payload.map((row) => (row.error ? [new Error(row.error), null] : [null, row.result ?? null]));
+    const started = Date.now();
+    try {
+      const response = await fetch(`${url}/pipeline`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(commands),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!response.ok) {
+        const detail = (await response.text().catch(() => '')).slice(0, 180);
+        throw new Error(detail ? `Upstash HTTP ${response.status}: ${detail}` : `Upstash HTTP ${response.status}`);
+      }
+      const payload = (await response.json()) as { result?: unknown; error?: string }[];
+      return payload.map((row) => (row.error ? [new Error(row.error), null] : [null, row.result ?? null]));
+    } catch (err) {
+      logger.warn(
+        { event: 'redis.request_failed', operation: 'PIPELINE', client: name, durationMs: Date.now() - started, errName: (err as Error).name, errMessage: (err as Error).message },
+        'redis request failed',
+      );
+      throw err;
+    }
   };
 
   const asString = (value: unknown) => (value == null ? null : String(value));

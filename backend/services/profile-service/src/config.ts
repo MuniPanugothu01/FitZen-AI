@@ -27,6 +27,7 @@ const schema = z
       .string()
       .refine((value) => Buffer.from(value, 'base64').length === 32, 'Must be 32 bytes encoded as base64'),
     CORS_ORIGINS: CorsOriginsSchema,
+    GOOGLE_WEB_CLIENT_ID: z.string().optional(),
     /**
      * Shared only with ai-orchestrator. Enables the internal AI context route;
      * must differ from INTERNAL_AUTH_SECRET.

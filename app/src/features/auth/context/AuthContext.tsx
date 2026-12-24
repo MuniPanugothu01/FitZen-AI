@@ -11,6 +11,7 @@ import type { AuthSessionResponse, PublicUser } from '@fitzen/contracts';
 import { authApi } from '@/src/lib/api/authApi';
 import { refreshSession } from '@/src/lib/api/client';
 import { session } from '@/src/lib/api/session';
+import { signOutGoogle } from '@/src/features/auth/utils/googleSignIn';
 import { clearOnboardingCompleted } from '@/src/features/onboarding/data/onboardingStatusCache';
 import { clearCachedProfile } from '@/src/features/profile/data/profileCache';
 
@@ -66,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Local sign-out still proceeds; the server session expires on its own.
     }
-    await Promise.all([clearOnboardingCompleted(), clearCachedProfile()]);
+    await Promise.all([clearOnboardingCompleted(), clearCachedProfile(), signOutGoogle()]);
     await session.clear();
   }, []);
 

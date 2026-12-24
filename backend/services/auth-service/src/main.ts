@@ -11,7 +11,7 @@ import type { Server } from 'node:http';
 import { createApp } from './app';
 import { AUTH_QUEUE, loadConfig } from './config';
 import { getDummyHash } from './crypto';
-import { registerModels } from './models';
+import { reconcileUserIndexes, registerModels } from './models';
 import { importTokenKeys } from './tokens';
 
 const config = loadConfig();
@@ -26,7 +26,9 @@ async function main() {
     logger,
   });
   const models = registerModels(conn);
+  await reconcileUserIndexes(models.User);
   await Promise.all(Object.values(models).map((m) => m.init()));
+  await models.User.syncIndexes();
 
   const redis = createRedis(config, { logger, name: 'auth-service' });
   const queueRedis = createRedis(config, { logger, name: 'auth-service-producer' });

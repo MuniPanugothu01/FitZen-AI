@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,9 @@ import { WeightCard } from '@/src/features/stats/components/WeightCard';
 import type { RangeKey } from '@/src/features/stats/data/statsFeed';
 import { usePullToRefresh } from '@/src/hooks/usePullToRefresh';
 import { useTheme } from '@/src/theme/ThemeContext';
+import { isMediaPickerAvailable, pickLibraryImage } from '@/src/features/media/utils/pickMedia';
+import { uploadMedia } from '@/src/features/media/utils/uploadMedia';
+import { describeApiError } from '@/src/lib/api/errors';
 
 /**
  * Stats / Progress — streak, weight, goal chart, or Pinterest gallery.
@@ -23,8 +26,25 @@ export function StatsScreen() {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const [range, setRange] = useState<RangeKey>('90d');
+  const [galleryKey, setGalleryKey] = useState(0);
   const showGallery = range === 'gallery';
   const { refreshControl, refreshKey } = usePullToRefresh();
+
+  async function addProgressPhoto() {
+    try {
+      if (!isMediaPickerAvailable()) {
+        Alert.alert('Photo picker unavailable', 'Install a development build that includes the photo library.');
+        return;
+      }
+      const picked = await pickLibraryImage();
+      if (!picked) return;
+      await uploadMedia(picked, { category: 'progress_image', purpose: 'front' });
+      setGalleryKey((value) => value + 1);
+      Alert.alert('Progress photo saved');
+    } catch (err) {
+      Alert.alert('Could not upload photo', describeApiError(err));
+    }
+  }
 
   return (
     <View
@@ -77,7 +97,13 @@ export function StatsScreen() {
         bounces
         refreshControl={refreshControl}
       >
-        <DayStreakCard />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open workout habit"
+          onPress={() => router.push('/habit-workout')}
+        >
+          <DayStreakCard />
+        </Pressable>
         <View style={styles.gap} />
         <WeightCard />
         <View style={styles.gap} />
@@ -85,7 +111,7 @@ export function StatsScreen() {
         <View style={styles.gap} />
 
         {showGallery ? (
-          <ProgressGallery />
+          <ProgressGallery reloadKey={galleryKey + refreshKey} />
         ) : (
           <>
             <GoalProgressChart key={refreshKey} />
@@ -107,6 +133,7 @@ export function StatsScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Add progress photo"
+          onPress={() => void addProgressPhoto()}
           style={[
             styles.cameraFab,
             {

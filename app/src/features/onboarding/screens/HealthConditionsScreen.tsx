@@ -39,7 +39,7 @@ export function HealthConditionsScreen() {
       title="Anything we should know? 🩺"
       subtitle="This keeps your plan safe. Choose None if nothing applies."
       onBack={handleBack}
-      onNext={() => safePush('/(onboarding)/preferences')}
+      onNext={() => safePush('/(onboarding)/all-set')}
       nextDisabled={missingSelection || needsConsent}
       footerNote={
         needsConsent

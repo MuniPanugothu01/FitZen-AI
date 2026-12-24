@@ -212,6 +212,14 @@ describe('onboarding submission', () => {
 });
 
 describe('onboarding status and drafts', () => {
+  it('does not treat a profile record without a completion timestamp as onboarded', async () => {
+    const userId = h.newUserId();
+    await h.conn.collection('profiles').insertOne({ userId });
+
+    const status = await expectStatus(call('get', ROUTES.onboarding.status, userId), 200);
+    expect(status.body).toMatchObject({ completed: false, completedAt: null });
+  });
+
   it('tracks draft and completion state', async () => {
     const userId = h.newUserId();
     let status = await expectStatus(call('get', ROUTES.onboarding.status, userId), 200);

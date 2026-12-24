@@ -181,15 +181,15 @@ async function api(method: string, path: string, options: { body?: unknown; toke
 }
 
 async function registerAndOnboard(name: string, overrides: Parameters<typeof validPayload>[0]) {
-  const email = `plan-${name.toLowerCase()}-${Date.now()}@example.com`;
-  const reg = await api('POST', ROUTES.auth.register, { body: { displayName: name, email, password: 'e2e-strong-password' } });
-  expect(reg.status).toBe(202);
+  const phone = `+9194${String(Date.now()).slice(-6)}${name === 'Alice' ? '01' : '02'}`;
+  const requested = await api('POST', ROUTES.auth.requestPhoneOtp, { body: { phone } });
+  expect(requested.status).toBe(202);
   const mailbox = await waitFor(async () => {
-    const res = await api('GET', `${ROUTES.dev.mailbox}?email=${encodeURIComponent(email)}`);
+    const res = await api('GET', `${ROUTES.dev.mailbox}?phone=${encodeURIComponent(phone)}`);
     return res.status === 200 && res.body.messages.length > 0 ? res.body : null;
   });
-  const code = /\b(\d{4})\b/.exec(mailbox.messages[0].text)![1];
-  const verified = await api('POST', ROUTES.auth.verifyEmail, { body: { email, code } });
+  const code = /\b(\d{6})\b/.exec(mailbox.messages[0].text)![1];
+  const verified = await api('POST', ROUTES.auth.verifyPhoneOtp, { body: { phone, code } });
   expect(verified.status).toBe(200);
   const token: string = verified.body.tokens.accessToken;
   const userId: string = verified.body.user.id;

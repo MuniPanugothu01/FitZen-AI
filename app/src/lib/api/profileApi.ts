@@ -50,6 +50,10 @@ export const profileApi = {
   uploadAvatar: async (photo: AvatarUpload) =>
     ProfileResponseSchema.parse(await apiRequest(ROUTES.profile.avatar, { method: 'PUT', body: photo, auth: true })),
 
+  /** Stores the Google account photo when the profile has never had one. */
+  importGoogleAvatar: (idToken: string) =>
+    apiRequest<void>(ROUTES.profile.googleAvatar, { method: 'PUT', body: { idToken }, auth: true }),
+
   /**
    * Image source for the owner's photo. The cache key includes the user id,
    * since avatar URLs (`?v=1`, `?v=2`…) repeat across accounts on one device.

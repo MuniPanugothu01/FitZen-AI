@@ -53,7 +53,10 @@ export function describeApiError(error: unknown): string {
         ? `Too many attempts. Try again in ${Math.ceil(error.retryAfterSec / 60)} min.`
         : 'Too many attempts. Please wait a moment and try again.';
     case 'server':
-      return 'FitZen is having trouble right now. Please try again shortly.';
+      // Prefer the server's message when it is specific (e.g. photo upload down).
+      return error.message && !/^Request failed \(\d+\)\.$/.test(error.message)
+        ? error.message
+        : 'FitZen is having trouble right now. Please try again shortly.';
     case 'validation':
       return error.details[0]?.message ?? error.message;
     default:

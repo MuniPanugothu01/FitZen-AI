@@ -44,6 +44,7 @@ docker build -f backend/services/profile-service/Dockerfile -t fitzen/profile-se
 docker build -f backend/services/ai-orchestrator/Dockerfile -t fitzen/ai-orchestrator .
 docker build -f backend/services/social-service/Dockerfile -t fitzen/social-service .
 docker build -f backend/services/nutrition-service/Dockerfile -t fitzen/nutrition-service .
+docker build -f backend/services/media-service/Dockerfile -t fitzen/media-service .
 ```
 
 Each image defaults to the API process (`node --enable-source-maps
@@ -57,12 +58,13 @@ dist/main.js`). API start commands and listening ports are:
 | AI orchestrator | `node --enable-source-maps dist/main.js` | 4003 | `/health/ready` |
 | Social | `node --enable-source-maps dist/main.js` | 4004 | `/health/ready` |
 | Nutrition | `node --enable-source-maps dist/main.js` | 4005 | `/health/ready` |
+| Media | `node --enable-source-maps dist/main.js` | 4006 | `/health/ready` |
 
 Configure a separate service instance for each image. Set its platform port
 variable (`GATEWAY_PORT`, `AUTH_PORT`, `PROFILE_PORT`, `AI_PORT`, `SOCIAL_PORT`,
 or `NUTRITION_PORT`) to the injected listen port when applicable. Set its bind
-host (`GATEWAY_HOST`, `AUTH_HOST`, `PROFILE_HOST`, `AI_HOST`, `SOCIAL_HOST`, or
-`NUTRITION_HOST`) to `0.0.0.0` inside the container so the platform can reach
+host (`GATEWAY_HOST`, `AUTH_HOST`, `PROFILE_HOST`, `AI_HOST`, `SOCIAL_HOST`,
+`NUTRITION_HOST`, or `MEDIA_HOST`) to `0.0.0.0` inside the container so the platform can reach
 the process. Use the image health check or the listed HTTP path for API
 platform health probes. Only the gateway should normally receive public
 ingress; keep internal service ingress private and point gateway URLs at the
@@ -73,12 +75,16 @@ production, set `NODE_ENV=production`, disable development routes/mailbox, and
 provide managed MongoDB database URLs per service and a Redis TCP URL compatible
 with BullMQ. Redis must support TLS when outside a trusted private network.
 Configure gateway `AUTH_SERVICE_URL`, `PROFILE_SERVICE_URL`,
-`SOCIAL_SERVICE_URL`, and `NUTRITION_SERVICE_URL` with reachable private URLs.
+`SOCIAL_SERVICE_URL`, `NUTRITION_SERVICE_URL`, and `MEDIA_SERVICE_URL` with reachable private URLs.
 Configure `AI_ORCHESTRATOR_URL` for profile-to-AI calls, and Redis/Mongo URLs for
 each service that uses them. Generate unique production JWT, internal-auth,
 OTP, AI-context, and profile-encryption secrets; grant each service only the
 secrets it needs. Keep the AI provider disabled or mocked unless deliberately
 configured; any provider key belongs only in the AI service environment.
+For production logging set `LOG_SHIPPING=cloudwatch`, `AWS_REGION` and
+`AWS_CLOUDWATCH_LOG_GROUP` on every backend process. Render has no native
+CloudWatch drain, so the in-process shipper is the forwarding path. See
+`docs/operations/aws-logging-and-archival.md`.
 
 At minimum, scope settings this way (the service config schemas and
 `backend/.env.example` remain authoritative):
@@ -91,6 +97,8 @@ At minimum, scope settings this way (the service config schemas and
 | AI API/worker | `AI_HOST/PORT` or `AI_WORKER_HEALTH_PORT`, `AI_MONGO_URI/DB`, Upstash REST credentials, `INTERNAL_AUTH_SECRET`, `AI_CONTEXT_SECRET`, `PROFILE_SERVICE_URL`; optional provider keys only when enabling that provider |
 | Social | `SOCIAL_HOST/PORT`, `SOCIAL_MONGO_URI/DB`, `INTERNAL_AUTH_SECRET` |
 | Nutrition | `NUTRITION_HOST/PORT`, `NUTRITION_MONGO_URI/DB`, `INTERNAL_AUTH_SECRET` |
+| Media | `MEDIA_HOST/PORT`, `MEDIA_MONGO_URI/DB`, `INTERNAL_AUTH_SECRET`, `MEDIA_ACCESS_SECRET`, Cloudinary credentials |
+| All backend processes | `LOG_SHIPPING`, `AWS_REGION`, `AWS_CLOUDWATCH_LOG_GROUP`, `AWS_LOG_LEVEL`. AWS keys only if no IAM role exists; never in Expo |
 
 Use the same JWT key pair on auth and gateway, the same internal-auth secret
 on gateway and the internal APIs it calls, and the same AI-context secret on
@@ -116,5 +124,6 @@ corresponding API service.
 
 No image registry push, provider account, deployment credential, or production
 secret is configured by this repository. Local development continues to use
-the root `docker-compose.yml`; `docker compose up --build` starts MongoDB,
-Redis, the APIs, gateway, and workers together.
+the root `docker-compose.yml`; `docker compose up --build` starts the APIs,
+gateway, media-service and workers together. MongoDB and Redis come from
+`backend/.env`. See `docs/operations/media-storage.md` for Cloudinary setup.

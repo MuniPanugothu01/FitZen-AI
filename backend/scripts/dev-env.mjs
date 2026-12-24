@@ -22,6 +22,7 @@ const MONGO_VARIABLES = [
   'SOCIAL_MONGO_URI',
   'NUTRITION_MONGO_URI',
   'AI_MONGO_URI',
+  'MEDIA_MONGO_URI',
 ];
 
 export function getMongoEndpoints(root) {

@@ -4,6 +4,7 @@ import { jwtVerify } from 'jose';
 import { ROUTES } from '@fitzen/contracts';
 import { INTERNAL_AUTH_HEADER, isSessionRevoked } from '@fitzen/backend-shared';
 import { createAuthHarness, type AuthHarness } from './harness';
+import { reconcileUserIndexes } from '../src/models';
 import { resetRateLimits, waitFor } from '../../../test-support/helpers';
 
 const A = ROUTES.auth;
@@ -22,7 +23,7 @@ beforeEach(async () => {
 
 let counter = 0;
 const newEmail = () => `user${Date.now()}${counter++}@example.com`;
-const PASSWORD = 'correct-horse-battery';
+const newPhone = () => `+9198${String(Date.now()).slice(-6)}${String(counter++).padStart(2, '0')}`;
 
 async function post(path: string, body: unknown, expectedStatus?: number) {
   const res = await request(h.app)
@@ -45,19 +46,30 @@ async function authed(
   return res;
 }
 
-/** Waits for the worker to deliver a code to the dev mailbox and extracts it. */
-async function latestCode(email: string, kind: 'verification_code' | 'password_reset_code', after = new Date(0)) {
+async function latestPhoneCode(phone: string, after = new Date(0)) {
   const mail = await waitFor(() =>
-    h.models.DevMail.findOne({ to: email, kind, createdAt: { $gt: after } }).sort({ createdAt: -1 }).lean(),
+    h.models.DevMail.findOne({ to: phone, kind: 'phone_verification_code', createdAt: { $gt: after } })
+      .sort({ createdAt: -1 })
+      .lean(),
   );
-  return /\b(\d{4})\b/.exec(mail.text)![1];
+  return /\b(\d{6})\b/.exec(mail.text)![1];
 }
 
-async function registerAndVerify(email = newEmail()) {
-  await post(A.register, { displayName: 'Test User', email, password: PASSWORD }, 202);
-  const code = await latestCode(email, 'verification_code');
-  const res = await post(A.verifyEmail, { email, code }, 200);
-  return { email, body: res.body };
+async function phoneSignIn(phone = newPhone()) {
+  await post(A.requestPhoneOtp, { phone }, 202);
+  const code = await latestPhoneCode(phone);
+  const res = await post(A.verifyPhoneOtp, { phone, code }, 200);
+  return { phone, code, body: res.body };
+}
+
+async function secondPhoneSession(phone: string) {
+  await resetRateLimits(h.redis);
+  // Phone codes are queued once per user per minute.
+  await h.producer.queue.clean(0, 1000, 'completed');
+  const after = new Date();
+  await post(A.requestPhoneOtp, { phone }, 202);
+  const code = await latestPhoneCode(phone, after);
+  return (await post(A.verifyPhoneOtp, { phone, code }, 200)).body;
 }
 
 const claimsOf = async (accessToken: string) =>
@@ -65,7 +77,7 @@ const claimsOf = async (accessToken: string) =>
 
 describe('internal authentication', () => {
   it('rejects requests without a gateway token', async () => {
-    const res = await request(h.app).post(A.login).send({ email: 'a@example.com', password: 'x' });
+    const res = await request(h.app).post(A.requestPhoneOtp).send({ phone: '+919876543210' });
     expect(res.status).toBe(401);
     expect(res.headers['x-internal-auth-error']).toBe('1');
   });
@@ -74,7 +86,7 @@ describe('internal authentication', () => {
     const wrongSecret = await h.internal(undefined, undefined, 'auth-service', 'x'.repeat(40));
     const wrongAudience = await h.internal(undefined, undefined, 'profile-service');
     for (const token of [wrongSecret, wrongAudience, 'garbage']) {
-      const res = await request(h.app).post(A.login).set(INTERNAL_AUTH_HEADER, token).send({});
+      const res = await request(h.app).post(A.requestPhoneOtp).set(INTERNAL_AUTH_HEADER, token).send({});
       expect(res.status).toBe(401);
     }
   });
@@ -86,151 +98,28 @@ describe('internal authentication', () => {
   });
 });
 
-describe('registration and email verification', () => {
-  it('registers, queues a verification job and stores only a hashed code', async () => {
-    const email = newEmail();
-    const res = await post(A.register, { displayName: 'Asha', email, password: PASSWORD });
-    expect(res.status).toBe(202);
-    expect(res.body).toEqual({ status: 'verification_required' });
-
-    const user = await h.models.User.findOne({ email }).lean();
-    expect(user?.passwordHash.startsWith('$argon2id$')).toBe(true);
-    expect(user?.emailVerifiedAt).toBeNull();
-
-    const code = await latestCode(email, 'verification_code');
-    const otp = await h.models.Otp.findOne({ userId: user!._id }).lean();
-    expect(otp?.codeHash).toMatch(/^[a-f0-9]{64}$/);
-    expect(JSON.stringify(otp)).not.toContain(`"${code}"`);
+describe('email login inputs', () => {
+  it('does not accept email or password sign-in', async () => {
+    await post(A.register, { displayName: 'Asha', email: newEmail(), password: 'correct-horse-battery' }, 404);
+    await post(A.login, { email: newEmail(), password: 'correct-horse-battery' }, 404);
+    await post(A.forgotPassword, { email: newEmail() }, 404);
   });
+});
 
-  it('responds identically for an email that already has a verified account', async () => {
-    const { email } = await registerAndVerify();
-    await resetRateLimits(h.redis);
-    const res = await post(A.register, { displayName: 'Someone', email, password: 'another-password' });
-    expect(res.status).toBe(202);
-    expect(res.body).toEqual({ status: 'verification_required' });
-    const notice = await waitFor(() => h.models.DevMail.findOne({ to: email, kind: 'account_exists' }).lean());
-    expect(notice.text).not.toMatch(/\d{4}/);
-    // Existing password unchanged.
-    await post(A.login, { email, password: PASSWORD }, 200);
-  });
-
-  it('normalizes email case and whitespace', async () => {
-    const email = newEmail();
-    await post(A.register, { displayName: 'Case', email: `  ${email.toUpperCase()} `, password: PASSWORD }, 202);
-    expect(await h.models.User.countDocuments({ email })).toBe(1);
-  });
-
-  it.each([
-    ['invalid email', { displayName: 'A B', email: 'not-an-email', password: PASSWORD }],
-    ['short password', { displayName: 'A B', email: 'a@example.com', password: 'short' }],
-    ['missing name', { email: 'a@example.com', password: PASSWORD }],
-    ['mass assignment', { displayName: 'A B', email: 'a@example.com', password: PASSWORD, emailVerifiedAt: new Date() }],
-    ['NoSQL operator', { displayName: 'A B', email: { $gt: '' }, password: PASSWORD }],
-  ])('rejects %s', async (_label, body) => {
-    const res = await post(A.register, body);
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('VALIDATION_FAILED');
-  });
-
-  it('rejects a wrong code and locks the code after the attempt limit', async () => {
-    const email = newEmail();
-    await post(A.register, { displayName: 'Lock', email, password: PASSWORD }, 202);
-    const code = await latestCode(email, 'verification_code');
-    const wrong = code === '0000' ? '1111' : '0000';
-
-    const first = await post(A.verifyEmail, { email, code: wrong });
-    expect(first.status).toBe(400);
-    expect(first.body.error.code).toBe('INVALID_CODE');
-    for (let i = 1; i < h.config.OTP_MAX_ATTEMPTS; i++) await post(A.verifyEmail, { email, code: wrong });
-
-    const locked = await post(A.verifyEmail, { email, code });
-    expect(locked.status).toBe(429);
-    expect(locked.body.error.code).toBe('TOO_MANY_ATTEMPTS');
-  });
-
-  it('rejects an expired code', async () => {
-    const email = newEmail();
-    await post(A.register, { displayName: 'Exp', email, password: PASSWORD }, 202);
-    const code = await latestCode(email, 'verification_code');
-    await h.models.Otp.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1000) } });
-    const res = await post(A.verifyEmail, { email, code });
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('INVALID_CODE');
-  });
-
-  it('gives the same error for unknown emails', async () => {
-    const res = await post(A.verifyEmail, { email: newEmail(), code: '1234' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('INVALID_CODE');
-  });
-
-  it('verifies the email and issues a strictly-scoped EdDSA access token', async () => {
-    const { body } = await registerAndVerify();
-    expect(body.user.emailVerified).toBe(true);
+describe('phone session token', () => {
+  it('issues a strictly-scoped EdDSA access token', async () => {
+    const { body } = await phoneSignIn();
     const claims = await claimsOf(body.tokens.accessToken);
     expect(claims.sub).toBe(body.user.id);
     expect(typeof claims.sid).toBe('string');
     expect(claims.exp! - claims.iat!).toBe(h.config.ACCESS_TOKEN_TTL_SEC);
     expect(body.tokens.refreshToken).toMatch(/^[a-f0-9]{24}\./);
   });
-
-  it('does not reuse a consumed code', async () => {
-    const email = newEmail();
-    await post(A.register, { displayName: 'Once', email, password: PASSWORD }, 202);
-    const code = await latestCode(email, 'verification_code');
-    await post(A.verifyEmail, { email, code }, 200);
-    await post(A.verifyEmail, { email, code }, 400);
-  });
-});
-
-describe('login', () => {
-  it('logs in a verified user', async () => {
-    const { email } = await registerAndVerify();
-    const res = await post(A.login, { email, password: PASSWORD }, 200);
-    expect(res.body.tokens.accessToken).toBeTruthy();
-  });
-
-  it('returns the same error for a wrong password and an unknown email', async () => {
-    const { email } = await registerAndVerify();
-    const wrong = await post(A.login, { email, password: 'wrong-password-123' });
-    const unknown = await post(A.login, { email: newEmail(), password: 'wrong-password-123' });
-    expect(wrong.status).toBe(401);
-    expect(unknown.status).toBe(401);
-    expect(wrong.body.error.code).toBe('INVALID_CREDENTIALS');
-    expect(unknown.body.error.message).toBe(wrong.body.error.message);
-  });
-
-  it('asks unverified users to verify and resends the code', async () => {
-    const email = newEmail();
-    await post(A.register, { displayName: 'Unv', email, password: PASSWORD }, 202);
-    await latestCode(email, 'verification_code');
-    // Simulate the 60s cooldown and minute-bucket job id having passed.
-    await resetRateLimits(h.redis);
-    await h.producer.queue.clean(0, 1000, 'completed');
-    const res = await post(A.login, { email, password: PASSWORD });
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe('EMAIL_NOT_VERIFIED');
-    await waitFor(async () => (await h.models.DevMail.countDocuments({ to: email })) >= 2);
-  });
-
-  it('rate-limits repeated failures for one account', async () => {
-    const { email } = await registerAndVerify();
-    for (let i = 0; i < 10; i++) await post(A.login, { email, password: 'wrong-password-123' }, 401);
-    const blocked = await post(A.login, { email, password: PASSWORD });
-    expect(blocked.status).toBe(429);
-    expect(blocked.body.error.code).toBe('RATE_LIMITED');
-  });
-
-  it('rejects NoSQL operators in credentials', async () => {
-    const res = await post(A.login, { email: 'a@example.com', password: { $ne: null } });
-    expect(res.status).toBe(400);
-  });
 });
 
 describe('refresh rotation and sessions', () => {
   it('rotates refresh tokens and revokes the session when an old token is reused', async () => {
-    const { body } = await registerAndVerify();
+    const { body } = await phoneSignIn();
     const first = body.tokens.refreshToken;
     const rotated = await post(A.refresh, { refreshToken: first }, 200);
     expect(rotated.body.tokens.refreshToken).not.toBe(first);
@@ -248,7 +137,7 @@ describe('refresh rotation and sessions', () => {
   });
 
   it('stores only hashes of refresh tokens', async () => {
-    const { body } = await registerAndVerify();
+    const { body } = await phoneSignIn();
     const raw = JSON.stringify(await h.models.Session.find().lean());
     expect(raw).not.toContain(body.tokens.refreshToken.split('.')[1]);
   });
@@ -262,8 +151,8 @@ describe('refresh rotation and sessions', () => {
   });
 
   it('logout revokes the current session only', async () => {
-    const { email, body } = await registerAndVerify();
-    const second = (await post(A.login, { email, password: PASSWORD }, 200)).body;
+    const { phone, body } = await phoneSignIn();
+    const second = await secondPhoneSession(phone);
     const sid = (await claimsOf(body.tokens.accessToken)).sid as string;
 
     await await authed('post', A.logout, body.user.id, sid, 204);
@@ -273,8 +162,8 @@ describe('refresh rotation and sessions', () => {
   });
 
   it('logout-all revokes every session', async () => {
-    const { email, body } = await registerAndVerify();
-    const second = (await post(A.login, { email, password: PASSWORD }, 200)).body;
+    const { phone, body } = await phoneSignIn();
+    const second = await secondPhoneSession(phone);
     const sid = (await claimsOf(body.tokens.accessToken)).sid as string;
     await await authed('post', A.logoutAll, body.user.id, sid, 204);
     expect((await post(A.refresh, { refreshToken: second.tokens.refreshToken })).status).toBe(401);
@@ -283,7 +172,7 @@ describe('refresh rotation and sessions', () => {
   });
 
   it('returns the current user from /me', async () => {
-    const { body } = await registerAndVerify();
+    const { body } = await phoneSignIn();
     const sid = (await claimsOf(body.tokens.accessToken)).sid as string;
     const res = await await authed('get', A.me, body.user.id, sid, 200);
     expect(res.body.user).toEqual(body.user);
@@ -296,8 +185,8 @@ describe('refresh rotation and sessions', () => {
   });
 
   it("cannot revoke another user's session (IDOR)", async () => {
-    const alice = (await registerAndVerify()).body;
-    const bob = (await registerAndVerify()).body;
+    const alice = (await phoneSignIn()).body;
+    const bob = (await phoneSignIn()).body;
     const aliceSid = (await claimsOf(alice.tokens.accessToken)).sid as string;
     const bobSid = (await claimsOf(bob.tokens.accessToken)).sid as string;
 
@@ -310,55 +199,194 @@ describe('refresh rotation and sessions', () => {
   });
 });
 
-describe('password reset', () => {
-  it('accepts unknown emails without revealing them', async () => {
-    const res = await post(A.forgotPassword, { email: newEmail() });
-    expect(res.status).toBe(202);
-    expect(res.body).toEqual({ status: 'accepted' });
-  });
-
-  it('resets the password with a single-use token and revokes sessions', async () => {
-    const { email, body } = await registerAndVerify();
-    const before = new Date();
-    await post(A.forgotPassword, { email }, 202);
-    const code = await latestCode(email, 'password_reset_code', before);
-
-    const verified = await post(A.verifyResetCode, { email, code }, 200);
-    const { resetToken } = verified.body;
-    await post(A.resetPassword, { resetToken, password: 'a-brand-new-password' }, 204);
-
-    expect((await post(A.resetPassword, { resetToken, password: 'yet-another-password' })).status).toBe(400);
-    expect((await post(A.login, { email, password: PASSWORD })).status).toBe(401);
-    await post(A.login, { email, password: 'a-brand-new-password' }, 200);
-    expect((await post(A.refresh, { refreshToken: body.tokens.refreshToken })).status).toBe(401);
-  });
-});
-
 describe('development mailbox', () => {
   it('states that nothing was delivered', async () => {
-    const email = newEmail();
-    await post(A.register, { displayName: 'Dev', email, password: PASSWORD }, 202);
-    await latestCode(email, 'verification_code');
+    const phone = newPhone();
+    await post(A.requestPhoneOtp, { phone }, 202);
+    await latestPhoneCode(phone);
     const res = await request(h.app)
       .get(ROUTES.dev.mailbox)
-      .query({ email })
+      .query({ phone })
       .set(INTERNAL_AUTH_HEADER, await h.internal())
       .expect(200);
     expect(res.body.delivered).toBe(false);
-    expect(res.body.messages[0].kind).toBe('verification_code');
+    expect(res.body.messages[0].kind).toBe('phone_verification_code');
+  });
+});
+
+describe('phone verification', () => {
+  it('creates a session from a development phone code', async () => {
+    const phone = `+9198${String(Date.now()).slice(-8)}`;
+    await post(A.requestPhoneOtp, { phone }, 202);
+    const mail = await waitFor(() =>
+      h.models.DevMail.findOne({ to: phone, kind: 'phone_verification_code' }).sort({ createdAt: -1 }).lean(),
+    );
+    const code = /\b(\d{6})\b/.exec(mail.text)![1];
+    const verified = await post(A.verifyPhoneOtp, { phone, code }, 200);
+    expect(verified.body.user.displayName).toBe('FitZen user');
+    expect(verified.body.tokens.accessToken).toBeTruthy();
+    const user = await h.models.User.findOne({ phone }).lean();
+    expect(user?.phoneVerifiedAt).toBeTruthy();
+    expect(JSON.stringify(await h.models.Otp.findOne({ userId: user!._id, purpose: 'verify_phone' }).lean())).not.toContain(
+      `"${code}"`,
+    );
+  });
+
+  it('rejects a phone number that is not E.164', async () => {
+    await post(A.requestPhoneOtp, { phone: '9876543210' }, 400);
+  });
+});
+
+describe('twilio phone verification', () => {
+  it('signs in only after Twilio approves the code', async () => {
+    const twilio = await createAuthHarness({
+      TWILIO_ACCOUNT_SID: `AC${'a'.repeat(32)}`,
+      TWILIO_AUTH_TOKEN: 'test-twilio-token',
+      TWILIO_VERIFY_SERVICE_SID: `VA${'b'.repeat(32)}`,
+    });
+    const originalFetch = globalThis.fetch;
+    const phone = `+9197${String(Date.now()).slice(-8)}`;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/Verifications') && !url.includes('VerificationCheck')) {
+        return new Response(JSON.stringify({ status: 'pending' }), { status: 201 });
+      }
+      if (url.includes('/VerificationCheck')) {
+        const code = new URLSearchParams(String(init?.body ?? '')).get('Code');
+        return new Response(JSON.stringify({ status: code === '246810' ? 'approved' : 'pending' }), { status: 200 });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+    try {
+      const requestOtp = await request(twilio.app)
+        .post(A.requestPhoneOtp)
+        .set(INTERNAL_AUTH_HEADER, await twilio.internal())
+        .send({ phone });
+      expect(requestOtp.status, JSON.stringify(requestOtp.body)).toBe(202);
+
+      const rejected = await request(twilio.app)
+        .post(A.verifyPhoneOtp)
+        .set(INTERNAL_AUTH_HEADER, await twilio.internal())
+        .send({ phone, code: '000000' });
+      expect(rejected.status).toBe(400);
+
+      const verified = await request(twilio.app)
+        .post(A.verifyPhoneOtp)
+        .set(INTERNAL_AUTH_HEADER, await twilio.internal())
+        .send({ phone, code: '246810' });
+      expect(verified.status, JSON.stringify(verified.body)).toBe(200);
+      expect(verified.body.tokens.accessToken).toBeTruthy();
+    } finally {
+      globalThis.fetch = originalFetch;
+      await twilio.close();
+    }
+  });
+
+  it('uses a development code when Twilio rejects the send', async () => {
+    const twilio = await createAuthHarness({
+      TWILIO_ACCOUNT_SID: `AC${'a'.repeat(32)}`,
+      TWILIO_AUTH_TOKEN: 'test-twilio-token',
+      TWILIO_VERIFY_SERVICE_SID: `VA${'b'.repeat(32)}`,
+    });
+    const originalFetch = globalThis.fetch;
+    const phone = `+9196${String(Date.now()).slice(-8)}`;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('verify.twilio.com')) {
+        return new Response(JSON.stringify({ code: 20003, message: 'Authenticate' }), { status: 401 });
+      }
+      return originalFetch(input);
+    }) as typeof fetch;
+    try {
+      const requestOtp = await request(twilio.app)
+        .post(A.requestPhoneOtp)
+        .set(INTERNAL_AUTH_HEADER, await twilio.internal())
+        .send({ phone });
+      expect(requestOtp.status, JSON.stringify(requestOtp.body)).toBe(202);
+      const mail = await twilio.models.DevMail.findOne({ to: phone, kind: 'phone_verification_code' }).sort({ createdAt: -1 }).lean();
+      const code = /\b(\d{6})\b/.exec(mail!.text)![1];
+      const verified = await request(twilio.app)
+        .post(A.verifyPhoneOtp)
+        .set(INTERNAL_AUTH_HEADER, await twilio.internal())
+        .send({ phone, code });
+      expect(verified.status, JSON.stringify(verified.body)).toBe(200);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await twilio.close();
+    }
+  });
+});
+
+describe('google sign-in', () => {
+  it('creates a verified session from a Google ID token', async () => {
+    const email = newEmail();
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          aud: 'test-web-client.apps.googleusercontent.com',
+          iss: 'https://accounts.google.com',
+          sub: `google-${email}`,
+          email,
+          email_verified: 'true',
+          name: 'Google User',
+          exp: String(Math.floor(Date.now() / 1000) + 3600),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as typeof fetch;
+    try {
+      const res = await post(A.google, { idToken: 'google-id-token-value' }, 200);
+      expect(res.body.user.email).toBe(email);
+      expect(res.body.user.emailVerified).toBe(true);
+      expect(res.body.tokens.accessToken).toBeTruthy();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('rejects a Google token issued for another client', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          aud: 'someone-else.apps.googleusercontent.com',
+          iss: 'https://accounts.google.com',
+          sub: 'google-sub',
+          email: newEmail(),
+          email_verified: 'true',
+          exp: String(Math.floor(Date.now() / 1000) + 3600),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as typeof fetch;
+    try {
+      await post(A.google, { idToken: 'google-id-token-value' }, 401);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe('user indexes', () => {
+  it('replaces a non-sparse unique email index so auth can start', async () => {
+    await h.models.User.deleteMany({});
+    await h.models.User.collection.dropIndex('email_1');
+    await h.models.User.collection.createIndex({ email: 1 }, { unique: true, name: 'email_1' });
+    await reconcileUserIndexes(h.models.User);
+    await h.models.User.syncIndexes();
+    const emailIndex = (await h.models.User.collection.indexes()).find((index) => index.name === 'email_1');
+    expect(emailIndex?.sparse).toBe(true);
+    expect(emailIndex?.unique).toBe(true);
   });
 });
 
 describe('logging', () => {
   it('never writes passwords, codes or tokens to logs', async () => {
-    const { email, body } = await registerAndVerify();
-    const code = await latestCode(email, 'verification_code');
+    const { phone, code, body } = await phoneSignIn();
     const logs = h.logs.text();
     expect(logs.length).toBeGreaterThan(0);
-    expect(logs).not.toContain(PASSWORD);
     expect(logs).not.toContain(body.tokens.accessToken);
     expect(logs).not.toContain(body.tokens.refreshToken);
-    expect(logs).not.toContain(email);
+    expect(logs).not.toContain(phone);
     expect(logs).not.toMatch(new RegExp(`code[^\\n]{0,20}${code}`));
   });
 });

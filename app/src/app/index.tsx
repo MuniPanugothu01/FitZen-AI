@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Redirect, type Href } from 'expo-router';
 import { BrandLoadingScreen } from '@/src/components/brand/BrandLoadingScreen';
 import { useAuth } from '@/src/features/auth/context/AuthContext';
+import { resolveSignedOutRoute } from '@/src/features/auth/utils/launchRoute';
 import { resolveSignedInRoute } from '@/src/features/auth/utils/postAuthRoute';
 
 const LAUNCH_MS = 2800;
@@ -34,12 +35,12 @@ export default function Index() {
 
   const target: Href | null =
     status === 'signedOut'
-      ? '/(onboarding)/welcome'
+      ? resolveSignedOutRoute()
       : userId && signedInTarget?.userId === userId
         ? signedInTarget.href
         : null;
 
-  if (!launchDone || !target) {
+  if (status === 'restoring' || !launchDone || !target) {
     return <BrandLoadingScreen />;
   }
 

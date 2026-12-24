@@ -1,0 +1,47 @@
+# Blueprint only. Do not apply this file until you choose to deploy.
+# Secrets stay in the Render dashboard, never in this file.
+
+services:
+  - type: web
+    name: fitzen-gateway
+    runtime: docker
+    dockerfilePath: ./backend/gateway/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GATEWAY_HOST
+        value: 0.0.0.0
+      - key: ENABLE_DEV_ROUTES
+        value: "false"
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: JWT_PUBLIC_KEY
+        sync: false
+      - key: INTERNAL_AUTH_SECRET
+        sync: false
+      - key: AUTH_SERVICE_URL
+        sync: false
+      - key: PROFILE_SERVICE_URL
+        sync: false
+      - key: AI_ORCHESTRATOR_URL
+        sync: false
+      - key: SOCIAL_SERVICE_URL
+        sync: false
+      - key: NUTRITION_SERVICE_URL
+        sync: false
+      - key: MEDIA_SERVICE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: LOG_SHIPPING
+        value: cloudwatch
+      - key: AWS_REGION
+        value: ap-south-1
+      - key: AWS_CLOUDWATCH_LOG_GROUP
+        value: /fitzen/production
+      - key: AWS_LOG_LEVEL
+        value: info

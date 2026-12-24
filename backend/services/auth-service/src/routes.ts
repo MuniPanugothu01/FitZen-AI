@@ -1,13 +1,12 @@
 import { Router, type Request, type Response } from 'express';
 import {
-  EmailOnlyRequestSchema,
   EmailSchema,
-  LoginRequestSchema,
+  GoogleLoginRequestSchema,
   RefreshRequestSchema,
-  RegisterRequestSchema,
-  ResetPasswordRequestSchema,
+  PhoneOnlyRequestSchema,
+  PhoneSchema,
   ROUTES,
-  VerifyEmailRequestSchema,
+  VerifyPhoneRequestSchema,
 } from '@fitzen/contracts';
 import { getContext, parseWith, requireUser } from '@fitzen/backend-shared';
 import type { AuthService } from './authService';
@@ -23,24 +22,9 @@ export function authRoutes(auth: AuthService): Router {
   const r = Router();
   const a = ROUTES.auth;
 
-  r.post(a.register, async (req, res) => {
-    const body = parseWith(RegisterRequestSchema, req.body);
-    res.status(202).json(await auth.register(body));
-  });
-
-  r.post(a.resendVerification, async (req, res) => {
-    const { email } = parseWith(EmailOnlyRequestSchema, req.body);
-    res.status(202).json(await auth.resendVerification(email));
-  });
-
-  r.post(a.verifyEmail, async (req, res) => {
-    const body = parseWith(VerifyEmailRequestSchema, req.body);
-    res.json(await auth.verifyEmail(body.email, body.code, userAgent(req)));
-  });
-
-  r.post(a.login, async (req, res) => {
-    const body = parseWith(LoginRequestSchema, req.body);
-    res.json(await auth.login(body, userAgent(req)));
+  r.post(a.google, async (req, res) => {
+    const body = parseWith(GoogleLoginRequestSchema, req.body);
+    res.json(await auth.loginWithGoogle(body.idToken, userAgent(req)));
   });
 
   r.post(a.refresh, async (req, res) => {
@@ -48,20 +32,14 @@ export function authRoutes(auth: AuthService): Router {
     res.json(await auth.refresh(refreshToken));
   });
 
-  r.post(a.forgotPassword, async (req, res) => {
-    const { email } = parseWith(EmailOnlyRequestSchema, req.body);
-    res.status(202).json(await auth.forgotPassword(email));
+  r.post(a.requestPhoneOtp, async (req, res) => {
+    const body = parseWith(PhoneOnlyRequestSchema, req.body);
+    res.status(202).json(await auth.requestPhoneOtp(body));
   });
 
-  r.post(a.verifyResetCode, async (req, res) => {
-    const body = parseWith(VerifyEmailRequestSchema, req.body);
-    res.json(await auth.verifyResetCode(body.email, body.code));
-  });
-
-  r.post(a.resetPassword, async (req, res) => {
-    const body = parseWith(ResetPasswordRequestSchema, req.body);
-    await auth.resetPassword(body.resetToken, body.password);
-    res.status(204).end();
+  r.post(a.verifyPhoneOtp, async (req, res) => {
+    const body = parseWith(VerifyPhoneRequestSchema, req.body);
+    res.json(await auth.verifyPhoneOtp(body.phone, body.code, userAgent(req)));
   });
 
   r.post(a.logout, requireUser, async (_req, res) => {
@@ -101,8 +79,11 @@ export function authRoutes(auth: AuthService): Router {
 export function devMailboxRoutes(models: AuthModels): Router {
   const r = Router();
   r.get(ROUTES.dev.mailbox, async (req, res) => {
-    const email = parseWith(EmailSchema, req.query.email);
-    const messages = await models.DevMail.find({ to: email }).sort({ createdAt: -1 }).limit(5).lean();
+    const to =
+      typeof req.query.phone === 'string'
+        ? parseWith(PhoneSchema, req.query.phone)
+        : parseWith(EmailSchema, req.query.email);
+    const messages = await models.DevMail.find({ to }).sort({ createdAt: -1 }).limit(5).lean();
     res.json({
       delivered: false,
       notice: 'Development mailbox. These messages were NOT sent to a real inbox.',

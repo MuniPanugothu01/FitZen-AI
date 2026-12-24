@@ -1,5 +1,5 @@
-import { OtpVerificationScreen } from '@/src/features/auth/screens/OtpVerificationScreen';
+import { Redirect } from 'expo-router';
 
 export default function VerifyOtpRoute() {
-  return <OtpVerificationScreen />;
+  return <Redirect href="/(auth)/login" />;
 }

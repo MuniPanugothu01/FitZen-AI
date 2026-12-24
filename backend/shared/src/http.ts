@@ -61,11 +61,14 @@ export function requestLogger(logger: Logger): RequestHandler {
       const status = res.statusCode;
       const fields = {
         event: 'http.request',
+        operation: `${req.method} ${req.path}`,
         method: req.method,
         path: req.path,
         status,
+        statusCode: status,
         outcome: statusCategory(status),
         ...(res.locals.errorCode ? { errorCode: res.locals.errorCode as string } : {}),
+        ...(typeof res.locals.upstream === 'string' ? { upstream: res.locals.upstream } : {}),
         durationMs: Math.round((Number(process.hrtime.bigint() - started) / 1e6) * 10) / 10,
       };
       if (status >= 500) logger.error(fields, 'request');
@@ -140,7 +143,7 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
       res.locals.errorCode = err.code;
       if (err.status === 401 || err.status === 403 || err.status === 429) {
         const event = err.status === 401 ? 'security.unauthenticated' : err.status === 403 ? 'security.forbidden' : 'security.rate_limited';
-        logger.warn({ event, method: req.method, path: req.path, code: err.code }, 'request rejected');
+        logger.warn({ event, operation: `${req.method} ${req.path}`, method: req.method, path: req.path, errorCode: err.code, statusCode: err.status }, 'request rejected');
       }
       res.status(err.status).json({
         error: { code: err.code, message: err.message, details: err.details, requestId },
@@ -150,12 +153,14 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
 
     const parserError = err as BodyParserError;
     if (parserError?.type === 'entity.too.large') {
+      res.locals.errorCode = 'PAYLOAD_TOO_LARGE';
       res.status(413).json({
         error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large.', requestId },
       });
       return;
     }
     if (parserError?.type === 'entity.parse.failed' || parserError?.status === 400) {
+      res.locals.errorCode = 'VALIDATION_FAILED';
       res.status(400).json({
         error: { code: 'VALIDATION_FAILED', message: 'Malformed JSON body.', requestId },
       });
@@ -168,6 +173,9 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
     logger.error(
       {
         event: isDb ? 'db.error' : 'app.exception',
+        operation: `${req.method} ${req.path}`,
+        errorCode: 'INTERNAL',
+        statusCode: 500,
         errName,
         // Database messages can echo stored values (e.g. a duplicate key), so only their numeric code is kept.
         ...(isDb ? { dbErrorCode: (err as { code?: number }).code } : { errMessage: (err as Error)?.message }),

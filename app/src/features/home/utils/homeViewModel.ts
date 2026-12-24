@@ -17,7 +17,8 @@ type ProfileLoadState = {
 
 /** Picks the single status line Home shows for the current profile state. */
 export function homeBannerState(s: ProfileLoadState): HomeBannerState {
-  if (s.status === 'loading' || s.status === 'signedOut') return { kind: 'loading' };
+  if (s.status === 'loading') return { kind: 'loading' };
+  if (s.status === 'signedOut') return { kind: 'none' };
   if (s.status === 'missing') return { kind: 'missing' };
   if (s.status === 'error') return { kind: 'error', message: describeApiError(s.error) };
   if (s.error) {

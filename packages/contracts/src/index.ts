@@ -6,3 +6,4 @@ export * from './routes';
 export * from './ai';
 export * from './social';
 export * from './nutrition';
+export * from './media';

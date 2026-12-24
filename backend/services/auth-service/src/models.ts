@@ -2,10 +2,13 @@ import { Schema, type Connection, type InferSchemaType, type Model } from 'mongo
 
 const userSchema = new Schema(
   {
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    email: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
+    phone: { type: String, unique: true, sparse: true, trim: true },
+    googleId: { type: String, unique: true, sparse: true, trim: true },
     displayName: { type: String, required: true, trim: true, maxlength: 60 },
     passwordHash: { type: String, required: true },
     emailVerifiedAt: { type: Date, default: null },
+    phoneVerifiedAt: { type: Date, default: null },
     status: { type: String, enum: ['active', 'disabled'], default: 'active' },
     passwordChangedAt: { type: Date, default: null },
   },
@@ -35,7 +38,7 @@ sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 });
 const otpSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, required: true },
-    purpose: { type: String, enum: ['verify_email', 'reset_password'], required: true },
+    purpose: { type: String, enum: ['verify_email', 'reset_password', 'verify_phone'], required: true },
     codeHash: { type: String, required: true },
     expiresAt: { type: Date, required: true },
     attempts: { type: Number, default: 0 },
@@ -82,4 +85,21 @@ export function registerModels(conn: Connection): AuthModels {
     Otp: conn.model('Otp', otpSchema),
     DevMail: conn.model('DevMail', devMailSchema),
   };
+}
+
+/**
+ * Older databases have unique email/phone indexes that are not sparse.
+ * Phone-only accounts omit email, so those indexes must be dropped before
+ * Mongoose recreates the sparse versions. Otherwise startup fails and login
+ * returns 502.
+ */
+export async function reconcileUserIndexes(User: Model<UserDoc>) {
+  const existing = await User.collection.indexes().catch((err: { code?: number }) => {
+    if (err.code === 26) return [];
+    throw err;
+  });
+  for (const field of ['email', 'phone'] as const) {
+    const index = existing.find((item) => item.name === `${field}_1`);
+    if (index?.unique && index.sparse !== true) await User.collection.dropIndex(`${field}_1`);
+  }
 }

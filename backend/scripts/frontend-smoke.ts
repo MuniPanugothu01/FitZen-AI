@@ -44,28 +44,25 @@ const check = (label: string, ok: boolean, extra = '') => {
   if (!ok) process.exitCode = 1;
 };
 
-const email = `smoke.${Date.now()}@example.com`;
-const password = 'CorrectHorse9!';
+const phone = `+9193${String(Date.now()).slice(-8)}`;
 
-check('register', (await api('POST', ROUTES.auth.register, { displayName: 'Smoke Tester', email, password })).status === 202);
-const unverified = await api('POST', ROUTES.auth.login, { email, password });
-check('login before verify -> EMAIL_NOT_VERIFIED', unverified.body?.error?.code === 'EMAIL_NOT_VERIFIED', String(unverified.status));
+check('request phone code', (await api('POST', ROUTES.auth.requestPhoneOtp, { phone })).status === 202);
 
 let code: string | null = null;
 for (let i = 0; i < 40 && !code; i += 1) {
-  const mb = await api('GET', `${ROUTES.dev.mailbox}?email=${encodeURIComponent(email)}`);
-  const text: string | undefined = mb.body?.messages?.at(-1)?.text;
-  code = text ? /\b(\d{4})\b/.exec(text)?.[1] ?? null : null;
+  const mb = await api('GET', `${ROUTES.dev.mailbox}?phone=${encodeURIComponent(phone)}`);
+  const text: string | undefined = mb.body?.messages?.find((message: { kind?: string }) => message.kind === 'phone_verification_code')?.text;
+  code = text ? /\b(\d{6})\b/.exec(text)?.[1] ?? null : null;
   if (!code) await new Promise((r) => setTimeout(r, 250));
 }
 check('dev mailbox has code', !!code);
-const verified = await api('POST', ROUTES.auth.verifyEmail, { email, code });
+const verified = await api('POST', ROUTES.auth.verifyPhoneOtp, { phone, code });
 const session = AuthSessionResponseSchema.parse(verified.body);
 let token = session.tokens.accessToken;
 
 const answers: OnboardingAnswers = {
   ...INITIAL_ANSWERS,
-  displayName: session.user.displayName,
+  displayName: 'Smoke Tester',
   fitnessGoal: 'lose_weight',
   gender: 'female',
   birthday: { year: 1995, month: 4, day: 17 },
@@ -118,7 +115,15 @@ const reused = await api('POST', ROUTES.auth.refresh, { refreshToken: session.to
 check('old refresh token rejected', reused.status === 401, reused.body?.error?.code);
 
 // Reuse detection revoked that session family; sign in again.
-const relogin = AuthSessionResponseSchema.parse((await api('POST', ROUTES.auth.login, { email, password })).body);
+await api('POST', ROUTES.auth.requestPhoneOtp, { phone });
+let reloginCode: string | null = null;
+for (let i = 0; i < 40 && !reloginCode; i += 1) {
+  const mb = await api('GET', `${ROUTES.dev.mailbox}?phone=${encodeURIComponent(phone)}`);
+  const text: string | undefined = mb.body?.messages?.find((message: { kind?: string }) => message.kind === 'phone_verification_code')?.text;
+  reloginCode = text ? /\b(\d{6})\b/.exec(text)?.[1] ?? null : null;
+  if (!reloginCode) await new Promise((r) => setTimeout(r, 250));
+}
+const relogin = AuthSessionResponseSchema.parse((await api('POST', ROUTES.auth.verifyPhoneOtp, { phone, code: reloginCode })).body);
 token = relogin.tokens.accessToken;
 
 // Phase 2A: Home and Profile screens use this exact response and app code.
@@ -148,16 +153,16 @@ const invalid = await api('PATCH', ROUTES.profile.me, { targetWeightKg: 90 }, to
 check('server rejects goal-contradicting edit', invalid.status === 400 && invalid.body?.error?.details?.[0]?.path === 'targetWeightKg');
 
 // A second account sees only its own data.
-const emailB = `smoke.b.${Date.now()}@example.com`;
-await api('POST', ROUTES.auth.register, { displayName: 'Second Person', email: emailB, password });
+const phoneB = `+9192${String(Date.now()).slice(-8)}`;
+await api('POST', ROUTES.auth.requestPhoneOtp, { phone: phoneB });
 let codeB: string | null = null;
 for (let i = 0; i < 40 && !codeB; i += 1) {
-  const mb = await api('GET', `${ROUTES.dev.mailbox}?email=${encodeURIComponent(emailB)}`);
-  const text: string | undefined = mb.body?.messages?.at(-1)?.text;
-  codeB = text ? /\b(\d{4})\b/.exec(text)?.[1] ?? null : null;
+  const mb = await api('GET', `${ROUTES.dev.mailbox}?phone=${encodeURIComponent(phoneB)}`);
+  const text: string | undefined = mb.body?.messages?.find((message: { kind?: string }) => message.kind === 'phone_verification_code')?.text;
+  codeB = text ? /\b(\d{6})\b/.exec(text)?.[1] ?? null : null;
   if (!codeB) await new Promise((r) => setTimeout(r, 250));
 }
-const sessionB = AuthSessionResponseSchema.parse((await api('POST', ROUTES.auth.verifyEmail, { email: emailB, code: codeB })).body);
+const sessionB = AuthSessionResponseSchema.parse((await api('POST', ROUTES.auth.verifyPhoneOtp, { phone: phoneB, code: codeB })).body);
 const profileB = await api('GET', ROUTES.profile.me, undefined, sessionB.tokens.accessToken);
 check('second user has no profile (no leakage)', profileB.status === 404 && profileB.body?.error?.code === 'PROFILE_NOT_FOUND');
 const patchB = await api('PATCH', ROUTES.profile.me, { weightKg: 50 }, sessionB.tokens.accessToken);

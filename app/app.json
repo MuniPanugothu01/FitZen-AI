@@ -36,15 +36,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "FitZen AI uses your photo library so you can choose a profile photo.",
-          "cameraPermission": false,
-          "microphonePermission": false
-        }
-      ],
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "FitZen AI uses your photo library so you can choose a profile photo.",
+          "photosPermission": "FitZen AI uses your photo library so you can add profile, meal, progress and workout media.",
           "cameraPermission": false,
           "microphonePermission": false
         }
@@ -66,7 +58,13 @@
         }
       ],
       "expo-secure-store",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.270441923161-4qrq8ihk2bhi09aakd3g4u6hefhmk6aj"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

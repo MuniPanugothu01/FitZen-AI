@@ -12,6 +12,7 @@ import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Clock3, X } from 'lucide-react-native';
+import { ActiveExerciseView } from '@/src/features/workout/components/ActiveExerciseView';
 import {
   findWorkoutVariation,
   formatRestLabel,
@@ -29,6 +30,7 @@ export function ExerciseSessionScreen() {
   const { variationId } = useLocalSearchParams<{ variationId?: string }>();
   const [restEnabled, setRestEnabled] = useState(true);
   const [removedSets, setRemovedSets] = useState<number[]>([]);
+  const [started, setStarted] = useState(false);
 
   const variation = useMemo(
     () =>
@@ -53,6 +55,16 @@ export function ExerciseSessionScreen() {
     if (router.canGoBack()) router.back();
     else router.navigate('/workout');
   };
+
+  if (started && variation) {
+    return (
+      <ActiveExerciseView
+        variation={variation}
+        onBack={() => setStarted(false)}
+        onDiscard={goBack}
+      />
+    );
+  }
 
   const removeSet = (n: number) => {
     setRemovedSets((prev) => (prev.includes(n) ? prev : [...prev, n]));
@@ -219,6 +231,7 @@ export function ExerciseSessionScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Start Exercise"
+          onPress={() => setStarted(true)}
           style={styles.startBtn}
         >
           <Text style={styles.startLabel}>Start Exercise</Text>

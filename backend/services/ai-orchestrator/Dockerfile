@@ -15,6 +15,7 @@ COPY backend/services/profile-service/package.json backend/services/profile-serv
 COPY backend/services/ai-orchestrator/package.json backend/services/ai-orchestrator/
 COPY backend/services/social-service/package.json backend/services/social-service/
 COPY backend/services/nutrition-service/package.json backend/services/nutrition-service/
+COPY backend/services/media-service/package.json backend/services/media-service/
 RUN npm ci --prefix backend --ignore-scripts
 COPY packages/contracts/src packages/contracts/src
 COPY backend/scripts backend/scripts

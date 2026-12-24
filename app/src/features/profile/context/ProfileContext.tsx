@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { AvatarUpload, ProfileResponse, ProfileUpdate } from '@fitzen/contracts';
 import { useAuth } from '@/src/features/auth/context/AuthContext';
+import { currentGoogleIdToken } from '@/src/features/auth/utils/googleSignIn';
 import { profileApi } from '@/src/lib/api/profileApi';
 import { ApiError } from '@/src/lib/api/errors';
 import { loadCachedProfile, saveCachedProfile } from '../data/profileCache';
@@ -61,6 +62,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const activeUser = useRef<string | null>(null);
   const seq = useRef(0);
   const lastFetchedAt = useRef(0);
+  const googlePhotoImport = useRef<{ userId: string; done: Promise<void> } | null>(null);
 
   // State left over from a previous account is never exposed.
   const current = state && state.userId === userId ? state : null;
@@ -69,9 +71,27 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     const requestId = ++seq.current;
     if (markRefreshing) setState((s) => (s && s.userId === uid ? { ...s, refreshing: true } : s));
     try {
-      const response = await profileApi.getProfile();
+      let response = await profileApi.getProfile();
       if (seq.current !== requestId || activeUser.current !== uid) return;
       if (response.profile.userId !== uid) return;
+      if (!response.profile.avatarUrl) {
+        // A second profile load can start while the Google photo is still importing.
+        // Wait for that import, otherwise this load saves the empty avatar and the dummy stays.
+        if (googlePhotoImport.current?.userId !== uid) {
+          googlePhotoImport.current = {
+            userId: uid,
+            done: (async () => {
+              const idToken = await currentGoogleIdToken();
+              if (idToken) await profileApi.importGoogleAvatar(idToken).catch(() => undefined);
+            })(),
+          };
+        }
+        await googlePhotoImport.current.done;
+        if (seq.current !== requestId || activeUser.current !== uid) return;
+        response = await profileApi.getProfile();
+        if (seq.current !== requestId || activeUser.current !== uid) return;
+        if (response.profile.userId !== uid) return;
+      }
       lastFetchedAt.current = Date.now();
       setState({ userId: uid, response, status: 'ready', error: null, fromCache: false, refreshing: false });
       void saveCachedProfile(uid, response);

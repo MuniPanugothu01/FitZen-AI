@@ -1,5 +1,5 @@
-import { PreferencesScreen } from '@/src/features/onboarding/screens/PreferencesScreen';
+import { Redirect } from 'expo-router';
 
 export default function PreferencesRoute() {
-  return <PreferencesScreen />;
+  return <Redirect href="/(onboarding)/all-set" />;
 }

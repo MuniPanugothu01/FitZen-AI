@@ -3,6 +3,7 @@ import { ROUTES } from '@fitzen/contracts';
 import { getContext, requireUser } from '@fitzen/backend-shared';
 import type { FoodPhotoService } from './foodPhotoService';
 import type { FoodService } from './foodService';
+import type { HelpService } from './helpService';
 import type { PlanService } from './planService';
 
 /** User identity comes only from the verified gateway token; bodies are ignored. */
@@ -44,6 +45,16 @@ export function foodRoutes(service: FoodService, photos: FoodPhotoService) {
     const ctx = getContext(res);
     res.setHeader('cache-control', 'no-store');
     res.json(await service.suggest(ctx.userId!, req.body, ctx.correlationId));
+  });
+  return router;
+}
+
+export function helpRoutes(service: HelpService) {
+  const router = Router();
+  router.post(ROUTES.ai.helpChat, requireUser, async (req, res) => {
+    const ctx = getContext(res);
+    res.setHeader('cache-control', 'no-store');
+    res.json(await service.chat(ctx.userId!, req.body, ctx.correlationId));
   });
   return router;
 }

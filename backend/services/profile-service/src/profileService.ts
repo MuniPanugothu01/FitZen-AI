@@ -25,6 +25,7 @@ import {
 import type { FieldCrypto } from './fieldCrypto';
 import type { ProfileDoc, ProfileModels } from './models';
 import { METHOD_VERSION, calculateTargets } from './targets';
+import { downloadGooglePhoto, googlePictureFromIdToken } from './googlePhoto';
 
 export const CONSENT_POLICY_VERSION = '2026-12-v1';
 const SUBMIT_ROUTE = 'PUT /v1/onboarding';
@@ -39,6 +40,7 @@ export type ProfileDeps = {
   /** Cloudinary media; null keeps photos in MongoDB (local development). */
   media?: MediaManager | null;
   now?: () => Date;
+  googleWebClientId?: string;
 };
 
 /**
@@ -105,6 +107,7 @@ export function createProfileService(deps: ProfileDeps) {
   const { models, crypto, logger } = deps;
   const media = deps.media ?? null;
   const now = deps.now ?? (() => new Date());
+  const googleWebClientId = deps.googleWebClientId?.trim() ?? '';
   const { Profile, Draft, Idempotency, ConsentEvent, Avatar } = models;
 
   const healthFor = (payload: { healthDataConsent: boolean } & HealthData): HealthData =>
@@ -159,6 +162,34 @@ export function createProfileService(deps: ProfileDeps) {
     ).lean()) as StoredProfile | null;
     if (!saved) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
     return saved;
+  }
+
+  async function hasStoredAvatar(userId: string) {
+    if (media && (await media.findActive({ ownerId: userId, kind: 'profile_avatar', entityId: userId }))) return true;
+    return Boolean(await Avatar.exists({ userId }));
+  }
+
+  async function storeAvatarBytes(userId: string, mimeType: 'image/jpeg' | 'image/png', bytes: Buffer) {
+    const saveLocal = () =>
+      Avatar.updateOne({ userId }, { $set: { mimeType, bytes: bytes.length, data: bytes } }, { upsert: true, runValidators: true });
+    if (!media) {
+      await saveLocal();
+      return;
+    }
+    try {
+      await media.upload({
+        ownerId: userId,
+        kind: 'profile_avatar',
+        entityId: userId,
+        bytes,
+        declaredMimeType: mimeType,
+        maxBytes: AVATAR_MAX_BYTES,
+      });
+    } catch (err) {
+      // ponytail: this Cloudinary key can reject create; Mongo already serves photos when no active asset exists. Remove the fallback once uploads are allowed.
+      logger.warn({ event: 'profile.avatar.cloudinary_failed', errName: (err as Error).name }, 'avatar stored in MongoDB after Cloudinary upload failed');
+      await saveLocal();
+    }
   }
 
   /** Builds the persisted fields (minus bookkeeping) from a validated payload. */
@@ -246,10 +277,11 @@ export function createProfileService(deps: ProfileDeps) {
         ).lean()) as StoredProfile;
         await recordConsentChange(userId, previous?.healthDataConsent ?? null, payload.healthDataConsent, 'onboarding');
         await Draft.deleteOne({ userId });
+        const withPhoto = saved.avatarVersion === 0 && (await hasStoredAvatar(userId)) ? await bumpAvatarVersion(userId) : saved;
         const status = previous ? 200 : 201;
         await Idempotency.updateOne(filter, { $set: { status: 'completed', responseStatus: status } });
         logger.info({ userId, created: !previous }, 'onboarding submitted');
-        return { replayed: false, status, body: toResponse(saved) };
+        return { replayed: false, status, body: toResponse(withPhoto) };
       } catch (err) {
         // Let the client retry with the same key after a failure.
         await Idempotency.deleteOne({ ...filter, status: 'in_progress' });
@@ -408,6 +440,28 @@ export function createProfileService(deps: ProfileDeps) {
     },
 
     /** The caller's own photo bytes. Falls back to photos stored before Cloudinary. */
+    /**
+     * Saves the Google account photo when this user has never had a profile photo.
+     * The bytes are kept even before onboarding creates the profile.
+     */
+    async importGoogleAvatar(userId: string, idToken: string) {
+      if (!googleWebClientId) throw new AppError(503, 'UPSTREAM_UNAVAILABLE', 'Google sign-in is not available yet.');
+      let pictureUrl: string | null;
+      try {
+        pictureUrl = await googlePictureFromIdToken(idToken, googleWebClientId);
+      } catch {
+        throw new AppError(401, 'INVALID_CREDENTIALS', 'Google sign-in could not be verified.');
+      }
+      const profile = (await Profile.findOne({ userId }, { avatarVersion: 1 }).lean()) as { avatarVersion: number } | null;
+      if (profile && profile.avatarVersion !== 0) return;
+      if (!profile && (await hasStoredAvatar(userId))) return;
+      if (!pictureUrl) return;
+      const photo = await downloadGooglePhoto(pictureUrl);
+      if (!photo) return;
+      await storeAvatarBytes(userId, photo.mimeType, photo.bytes);
+      if (profile) await bumpAvatarVersion(userId);
+    },
+
     async getAvatar(userId: string) {
       if (media) {
         const asset = await media.findActive({ ownerId: userId, kind: 'profile_avatar', entityId: userId });
@@ -448,9 +502,10 @@ export function createProfileService(deps: ProfileDeps) {
         Draft.findOne({ userId }, { updatedAt: 1 }).lean(),
       ]);
       const draftUpdatedAt = (draft as { updatedAt?: Date } | null)?.updatedAt ?? null;
+      const completedAt = profile?.onboardingCompletedAt ?? null;
       return {
-        completed: Boolean(profile),
-        completedAt: profile?.onboardingCompletedAt?.toISOString() ?? null,
+        completed: Boolean(completedAt),
+        completedAt: completedAt?.toISOString() ?? null,
         hasDraft: Boolean(draft),
         draftUpdatedAt: draftUpdatedAt ? draftUpdatedAt.toISOString() : null,
       };

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -8,54 +9,59 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { APP_NAME, APP_TAGLINE } from '@/src/constants/app';
-import { colors } from '@/src/constants/colors';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { brandAssets } from '@/src/constants/brandAssets';
 
-const LOGO_ICON = require('../../../assets/brand/logo-icon.png');
-
-type Props = {
-  /** Reserved for future native video splash; photo pulse is used now. */
-  useVideo?: boolean;
-};
+const TRACK_WIDTH = 118;
+const FILL_WIDTH = 42;
 
 /**
- * Professional FitZen AI launch loading — logo pulse on black.
+ * Launch splash: full-bleed athlete photo, dark overlay, brand lockup, white loader.
  */
-export function BrandLoadingScreen(_props: Props) {
-  const scale = useSharedValue(1);
-  const glow = useSharedValue(0.55);
+export function BrandLoadingScreen() {
+  const insets = useSafeAreaInsets();
+  const progress = useSharedValue(0);
 
   useEffect(() => {
-    scale.value = withRepeat(
-      withTiming(1.06, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
+    progress.value = withRepeat(
+      withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.quad) }),
       -1,
       true,
     );
-    glow.value = withRepeat(
-      withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-      -1,
-      true,
-    );
-  }, [glow, scale]);
+  }, [progress]);
 
-  const logoStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: 0.75 + glow.value * 0.25,
+  const fillStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: progress.value * (TRACK_WIDTH - FILL_WIDTH) }],
   }));
 
   return (
     <View style={styles.root}>
-      <Animated.View style={[styles.logoWrap, logoStyle]}>
-        <Image source={LOGO_ICON} contentFit="contain" style={styles.logo} />
-      </Animated.View>
+      <Image
+        source={brandAssets.splashHero}
+        contentFit="cover"
+        contentPosition="center"
+        style={StyleSheet.absoluteFill}
+      />
+      <LinearGradient
+        colors={['rgba(8,12,18,0.42)', 'rgba(8,12,18,0.58)', 'rgba(6,10,16,0.78)']}
+        locations={[0, 0.45, 1]}
+        style={StyleSheet.absoluteFill}
+      />
 
-      <Text style={styles.name}>{APP_NAME}</Text>
-      <Text style={styles.tagline}>{APP_TAGLINE}</Text>
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 28) + 36 }]}>
+        <View style={styles.brandRow}>
+          <View style={styles.logoTile}>
+            <Image source={brandAssets.logoIcon} contentFit="contain" style={styles.logo} />
+          </View>
+          <View>
+            <Text style={styles.title}>ENERGY & PERSISTENCE</Text>
+            <Text style={styles.subtitle}>CONQUER ALL THINGS</Text>
+          </View>
+        </View>
 
-      <View style={styles.dots}>
-        <View style={[styles.dot, styles.dotActive]} />
-        <View style={styles.dot} />
-        <View style={styles.dot} />
+        <View style={styles.track}>
+          <Animated.View style={[styles.fill, fillStyle]} />
+        </View>
       </View>
     </View>
   );
@@ -64,52 +70,59 @@ export function BrandLoadingScreen(_props: Props) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: colors.black,
+    backgroundColor: '#07090d',
+  },
+  footer: {
+    flex: 1,
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 28,
   },
-  logoWrap: {
-    width: 168,
-    height: 168,
-    borderRadius: 36,
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 28,
+  },
+  logoTile: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
     overflow: 'hidden',
-    marginBottom: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(226,241,99,0.28)',
+    backgroundColor: '#050505',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   logo: {
-    width: '100%',
-    height: '100%',
+    width: 40,
+    height: 40,
   },
-  name: {
-    fontSize: 28,
-    lineHeight: 34,
+  title: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    lineHeight: 18,
     fontFamily: 'Inter_700Bold',
-    color: colors.primary,
-    letterSpacing: -0.4,
+    letterSpacing: 0.6,
   },
-  tagline: {
-    marginTop: 8,
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: 'Inter_400Regular',
-    color: colors.muted,
-    textAlign: 'center',
+  subtitle: {
+    marginTop: 3,
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 11,
+    lineHeight: 14,
+    fontFamily: 'Inter_500Medium',
+    letterSpacing: 1.4,
   },
-  dots: {
-    marginTop: 28,
-    flexDirection: 'row',
-    gap: 8,
-  },
-  dot: {
-    width: 7,
-    height: 7,
+  track: {
+    width: TRACK_WIDTH,
+    height: 3,
     borderRadius: 999,
-    backgroundColor: colors.progressInactiveDark,
+    backgroundColor: 'rgba(255,255,255,0.28)',
+    overflow: 'hidden',
   },
-  dotActive: {
-    backgroundColor: colors.primary,
-    width: 18,
+  fill: {
+    width: FILL_WIDTH,
+    height: 3,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
   },
 });

@@ -13,7 +13,8 @@ export type ProgressGalleryItem = {
   title: string;
   /** Relative height factor for Pinterest masonry (1 = base). */
   heightRatio: number;
-  image: number;
+  image: number | { uri: string };
+  mediaId?: string;
 };
 
 export type TransformationJourney = {

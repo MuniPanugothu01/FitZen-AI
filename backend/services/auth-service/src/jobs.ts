@@ -29,6 +29,13 @@ export const SendPasswordResetCodeJob = defineJob({
   jobId: (data) => `reset-password_${data.userId}_${data.bucket}`,
 });
 
+export const SendPhoneCodeJob = defineJob({
+  queue: AUTH_QUEUE,
+  name: 'send-phone-code',
+  schema: payload,
+  jobId: (data) => `verify-phone_${data.userId}_${data.bucket}`,
+});
+
 export const SendAccountExistsNoticeJob = defineJob({
   queue: AUTH_QUEUE,
   name: 'send-account-exists-notice',

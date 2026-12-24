@@ -25,6 +25,7 @@ const SERVICES = [
   { name: 'ai-worker', script: 'dev:ai-worker', port: 4013 },
   { name: 'social', script: 'dev:social', port: 4004 },
   { name: 'nutrition', script: 'dev:nutrition', port: 4005 },
+  { name: 'media', script: 'dev:media', port: 4006 },
   { name: 'gateway', script: 'dev:gateway', port: 8080 },
 ];
 

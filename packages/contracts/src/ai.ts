@@ -225,3 +225,25 @@ export const AiUserContextSchema = z.object({
   }),
 });
 export type AiUserContext = z.infer<typeof AiUserContextSchema>;
+
+export const HELP_INTENTS = ['app_help', 'nutrition', 'workout', 'emergency', 'other'] as const;
+export const HelpIntentSchema = z.enum(HELP_INTENTS);
+export type HelpIntent = z.infer<typeof HelpIntentSchema>;
+
+const HelpTurnSchema = z.strictObject({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().trim().min(1).max(400),
+});
+
+/** `POST /v1/ai/help/chat` — one help turn. History is the recent visible transcript only. */
+export const HelpChatRequestSchema = z.strictObject({
+  message: z.string().trim().min(1).max(400),
+  history: z.array(HelpTurnSchema).max(6).default([]),
+});
+export type HelpChatRequest = z.infer<typeof HelpChatRequestSchema>;
+
+export const HelpChatResponseSchema = z.object({
+  reply: z.string().min(1).max(1200),
+  intent: HelpIntentSchema,
+});
+export type HelpChatResponse = z.infer<typeof HelpChatResponseSchema>;

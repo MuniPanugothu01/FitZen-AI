@@ -150,6 +150,14 @@ function mockFor(request: StructuredRequest): unknown {
       return mockEstimate(request.input as FoodEstimateInput);
     case 'food_suggest':
       return mockSuggest(request.input as FoodSuggestInput);
+    case 'help_route':
+      return { intent: 'app_help' };
+    case 'help_support':
+      return { reply: 'I can help with FitZen settings, reminders, units, and your account. What should we look at?' };
+    case 'help_nutrition':
+      return { reply: 'I can help with meals and nutrition. Tell me what you ate or what you want to plan.' };
+    case 'help_workout':
+      return { reply: 'I can help with workouts and activity. Tell me the session or goal you want to work on.' };
   }
 }
 

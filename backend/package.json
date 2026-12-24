@@ -10,7 +10,8 @@
     "services/profile-service",
     "services/ai-orchestrator",
     "services/social-service",
-    "services/nutrition-service"
+    "services/nutrition-service",
+    "services/media-service"
   ],
   "scripts": {
     "setup": "npm --prefix ../packages/contracts install && npm install",
@@ -24,6 +25,7 @@
     "dev:ai-worker": "npm run dev:worker -w @fitzen/ai-orchestrator",
     "dev:social": "npm run dev -w @fitzen/social-service",
     "dev:nutrition": "npm run dev -w @fitzen/nutrition-service",
+    "dev:media": "npm run dev -w @fitzen/media-service",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present && npm run test:e2e && npm --prefix ../packages/contracts test",
     "test:e2e": "vitest run --config e2e/vitest.config.ts",

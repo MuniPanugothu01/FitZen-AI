@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express';
-import { AVATAR_BODY_LIMIT, IDEMPOTENCY_KEY_HEADER, IdempotencyKeySchema, ROUTES } from '@fitzen/contracts';
-import { AppError, getContext, jsonBody, requireUser } from '@fitzen/backend-shared';
+import { AVATAR_BODY_LIMIT, GoogleLoginRequestSchema, IDEMPOTENCY_KEY_HEADER, IdempotencyKeySchema, ROUTES } from '@fitzen/contracts';
+import { AppError, getContext, jsonBody, parseWith, requireUser } from '@fitzen/backend-shared';
 import type { ProfileService } from './profileService';
 
 const userIdOf = (res: Response) => getContext(res).userId as string;
@@ -60,6 +60,12 @@ export function profileRoutes(service: ProfileService): Router {
 
   r.put(ROUTES.profile.avatar, jsonBody(AVATAR_BODY_LIMIT), async (req, res) => {
     res.json(await service.setAvatar(userIdOf(res), req.body));
+  });
+
+  r.put(ROUTES.profile.googleAvatar, async (req, res) => {
+    const body = parseWith(GoogleLoginRequestSchema, req.body);
+    await service.importGoogleAvatar(userIdOf(res), body.idToken);
+    res.status(204).end();
   });
 
   r.delete(ROUTES.profile.avatar, async (_req, res) => {
